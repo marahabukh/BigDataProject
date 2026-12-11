@@ -1,0 +1,2 @@
+# Spark model files must stay byte-for-byte (their .crc checksums break if Git changes line endings)
+streaming/models/** -text
