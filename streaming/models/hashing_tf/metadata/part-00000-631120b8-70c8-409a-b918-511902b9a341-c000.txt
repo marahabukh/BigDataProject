@@ -1,0 +1,1 @@
+{"class":"org.apache.spark.ml.feature.HashingTF","timestamp":1797024739669,"sparkVersion":"4.2.0","uid":"hashingTF_5a79e5cb4ed2","paramMap":{"binary":true,"inputCol":"shingles","numFeatures":262144,"outputCol":"features"},"defaultParamMap":{"binary":false,"numFeatures":262144,"outputCol":"hashingTF_5a79e5cb4ed2__output"}}
