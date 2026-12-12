@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CodeGuard - code similarity dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px system-ui, sans-serif; background: #f3f6fa; color: #15243b; }
+    main { max-width: 1100px; margin: auto; padding: 32px 20px; }
+    h1 { margin: 0 0 8px; }
+    h2 { margin: 0 0 16px; font-size: 1.2rem; }
+    p, figcaption { color: #465970; }
+    .cards, .charts { display: grid; gap: 16px; margin: 24px 0; }
+    .cards { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+    .charts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+    .panel { min-width: 0; background: white; border: 1px solid #dce4ee; border-radius: 12px; padding: 20px; }
+    .card strong { display: block; margin-top: 8px; font-size: 2rem; }
+    figure { margin: 0; }
+    figcaption { margin-top: 12px; }
+    .wide { grid-column: 1 / -1; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
+    th, td { padding: 10px; border-bottom: 1px solid #dce4ee; }
+    th { background: #edf3fa; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>CodeGuard - code similarity dashboard</h1>
+    <p>Generated at 2026-12-13 01:24 (Asia/Jerusalem)</p>
+    <section class="cards" aria-label="Summary">
+      <div class="panel card">Total submissions<strong>100</strong></div>
+      <div class="panel card">Total alerts<strong>4</strong></div>
+      <div class="panel card">Distinct flagged students<strong>7</strong></div>
+    </section>
+    <p id="chart-error" hidden>Charts could not load. Check your internet connection and reload the page.</p>
+    <section class="charts" aria-label="Charts">
+      <figure class="panel wide">
+        <h2>Submissions per five-minute window</h2>
+        <canvas id="windows" role="img" aria-label="Submissions per five-minute window"></canvas>
+        <figcaption>When were the most submissions recorded?</figcaption>
+      </figure>
+      <figure class="panel">
+        <h2>Top 10 students by alert count</h2>
+        <canvas id="students" role="img" aria-label="Top students by alert count"></canvas>
+        <figcaption>Which students appear in the most similarity alerts?</figcaption>
+      </figure>
+      <figure class="panel">
+        <h2>Similarity score distribution</h2>
+        <canvas id="distribution" role="img" aria-label="Similarity score distribution"></canvas>
+        <figcaption>How many alerts fall into each similarity range?</figcaption>
+      </figure>
+    </section>
+    <section class="panel">
+      <h2>Top 20 most similar pairs</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Submission</th><th>Student</th><th>Matched submission</th><th>Matched student</th><th>Similarity</th></tr>
+          </thead>
+          <tbody><tr><td>sub_00042</td><td>student_176</td><td>sub_00010</td><td>student_008</td><td>100.00%</td></tr>
+<tr><td>sub_00071</td><td>student_162</td><td>sub_00002</td><td>student_099</td><td>100.00%</td></tr>
+<tr><td>sub_00079</td><td>student_058</td><td>sub_00032</td><td>student_105</td><td>100.00%</td></tr>
+<tr><td>sub_00035</td><td>student_176</td><td>sub_00019</td><td>student_122</td><td>86.36%</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script>
+    function drawChart(id, type, labels, values, color) {
+      const canvas = document.getElementById(id);
+      if (!canvas) return;
+      new Chart(canvas, {
+        type: type,
+        data: {
+          labels: labels,
+          datasets: [{ data: values, backgroundColor: color, borderColor: color, tension: 0 }]
+        },
+        options: {
+          responsive: true,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+        }
+      });
+    }
+
+    if (typeof Chart === "undefined") {
+      document.getElementById("chart-error").hidden = false;
+    } else {
+      drawChart("windows", "line", ["2026-12-12 23:20"], [100], "#1764a3");
+      drawChart("students", "bar", ["student_176","student_008","student_058","student_099","student_105","student_122","student_162"], [2,1,1,1,1,1,1], "#1764a3");
+      drawChart("distribution", "bar", ["0.7–0.8", "0.8–0.9", "0.9–1.0"], [0,1,3], "#178072");
+    }
+  </script>
+</body>
+</html>
