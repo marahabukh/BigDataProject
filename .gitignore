@@ -1,0 +1,7 @@
+# build output (sbt / IntelliJ) for every folder in the repo
+target/
+project/target/
+project/project/
+.bsp/
+.idea/
+*.iml

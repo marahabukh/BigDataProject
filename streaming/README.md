@@ -40,7 +40,8 @@ Every message on `code-submissions` is one JSON object:
    ```
 2. In IntelliJ run `IngestJob` with no program arguments. It reads the real topic `code-submissions`.
 3. Start the producer.
-4. The Run window shows two tables: every submission, and the counts per 5-minute window.
+4. Every batch of submissions is saved to MongoDB, and the Run window shows the counts per 5-minute window
+   (also saved to MongoDB).
 
 Kafka, Spark and the producer must run on the same laptop (`localhost:9092`).
 
@@ -50,7 +51,11 @@ Kafka, Spark and the producer must run on the same laptop (`localhost:9092`).
 |---|---|
 | `KafkaReaderJob` | Reads `code-submissions` and prints the raw submissions. Holds the agreed message schema. |
 | `Preprocessing` | Cleans code into tokens (names -> ID, strings -> STR, numbers -> NUM, comments dropped) and 3-token shingles. |
-| `IngestJob` | Streaming job 1: read, clean, tokens + shingles, and counts per 5-minute window with a 10-minute watermark. |
+| `IngestJob` | Streaming job 1: read, clean, tokens + shingles, and counts per 5-minute window with a 10-minute watermark. Saves both to MongoDB. |
+| `SimilarityJob` | Streaming job 2: live MinHash similarity, alerts to `similarity-alerts`. |
+| `MongoSink` | Small helper that writes a DataFrame to a MongoDB collection (append or upsert). |
+| `AlertsToMongoJob` | Streaming job 3: reads `similarity-alerts` and saves the alerts to MongoDB. |
+| `AnalyticsJob` | Spark SQL over MongoDB, results saved to `dashboard_*` collections. |
 
 ## Job 2: live similarity (`SimilarityJob`)
 
@@ -64,6 +69,18 @@ Pairs with similarity above 0.7 (from different students) are sent as JSON alert
 
 Earlier submissions are kept in `state/seen_submissions` (Parquet), so each new one is checked against all history.
 Run: start Kafka, run `SimilarityJob` with no arguments, then start the producer.
+
+## MongoDB (database `codeguard`, `mongodb://127.0.0.1:27017`)
+
+| Collection | Written by | Content |
+|---|---|---|
+| `submissions` | `IngestJob` (Job 1) | every clean submission: tokens, shingles, counts |
+| `window_stats` | `IngestJob` (Job 1) | counts per 5-minute window, one row per window (upsert on `window_start`) |
+| `alerts` | `AlertsToMongoJob` (Job 3) | every alert from `similarity-alerts` |
+| `dashboard_*` | `AnalyticsJob` (Spark SQL) | totals, top students, top pairs, similarity buckets, submissions over time |
+
+`MongoSink.write` appends a batch to a collection; `MongoSink.upsert` replaces the row with the same key.
+Order to run: Kafka and MongoDB up -> `IngestJob`, `SimilarityJob`, `AlertsToMongoJob` -> producer -> `AnalyticsJob`.
 
 ## Test tools (never touch the real topic)
 
