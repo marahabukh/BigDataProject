@@ -52,6 +52,19 @@ Kafka, Spark and the producer must run on the same laptop (`localhost:9092`).
 | `Preprocessing` | Cleans code into tokens (names -> ID, strings -> STR, numbers -> NUM, comments dropped) and 3-token shingles. |
 | `IngestJob` | Streaming job 1: read, clean, tokens + shingles, and counts per 5-minute window with a 10-minute watermark. |
 
+## Job 2: live similarity (`SimilarityJob`)
+
+Reads `code-submissions`, cleans each submission like Job 1, turns its shingles into a MinHash signature with
+Nabeeha's saved model (`models/hashing_tf`, `models/minhash_lsh`), and compares it with every earlier submission.
+Pairs with similarity above 0.7 (from different students) are sent as JSON alerts to `similarity-alerts`:
+
+```json
+{"submission_id":"sub_00005","student_id":"student_033","matched_submission_id":"sub_02689","matched_student_id":"student_121","similarity":1.0,"detected_at":"2026-12-12T00:34:33.673+02:00"}
+```
+
+Earlier submissions are kept in `state/seen_submissions` (Parquet), so each new one is checked against all history.
+Run: start Kafka, run `SimilarityJob` with no arguments, then start the producer.
+
 ## Test tools (never touch the real topic)
 
 - `PreprocessingDemo`: shows that renamed code with a comment gives the same tokens and shingles. Needs nothing running.
