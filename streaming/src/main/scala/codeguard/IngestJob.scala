@@ -1,6 +1,6 @@
 package codeguard
 
-import org.apache.spark.sql.SparkSession
+import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.functions._
 
 object IngestJob {
@@ -44,12 +44,13 @@ object IngestJob {
       .select("submission_id", "student_id", "event_time", "code",
         "num_tokens", "num_shingles", "tokens", "shingles")
 
-    processed
-      .select("submission_id", "student_id", "event_time", "num_tokens", "num_shingles")
-      .writeStream
+    // every micro-batch of clean submissions goes into MongoDB (collection: submissions)
+    processed.writeStream
       .queryName("submissions")
-      .format("console")
-      .option("truncate", "false")
+      .foreachBatch { (batch: DataFrame, batchId: Long) =>
+        MongoSink.write(batch, "submissions")
+        println(s"Batch $batchId: saved ${batch.count()} submissions to MongoDB")
+      }
       .option("checkpointLocation", s"checkpoints/$topic/ingest")
       .start()
 
@@ -67,11 +68,15 @@ object IngestJob {
         col("submissions"), col("students"), col("avg_tokens")
       )
 
+    // "update" sends a window again every time its count changes,
+    // so we upsert by window_start: the newer row replaces the older one
     windowCounts.writeStream
       .queryName("window_counts")
       .outputMode("update")
-      .format("console")
-      .option("truncate", "false")
+      .foreachBatch { (batch: DataFrame, _: Long) =>
+        MongoSink.upsert(batch, "window_stats", "window_start")
+        batch.orderBy("window_start").show(false)
+      }
       .option("checkpointLocation", s"checkpoints/$topic/windows")
       .start()
 
