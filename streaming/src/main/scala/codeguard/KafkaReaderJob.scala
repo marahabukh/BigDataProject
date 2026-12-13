@@ -10,8 +10,17 @@ object KafkaReaderJob {
   val submissionSchema: StructType = new StructType()
     .add("submission_id", StringType)
     .add("student_id", StringType)
+    .add("university_id", StringType)
+    .add("course_id", StringType)
+    .add("assignment_id", StringType)
     .add("timestamp", StringType)
     .add("code", StringType)
+
+  // university / course / assignment of a submission (old messages without them get "unknown")
+  val GroupColumns: Seq[String] = Seq("university_id", "course_id", "assignment_id")
+
+  def fillGroups(df: org.apache.spark.sql.DataFrame): org.apache.spark.sql.DataFrame =
+    GroupColumns.foldLeft(df)((d, c) => d.withColumn(c, coalesce(col(c), lit("unknown"))))
 
   def main(args: Array[String]): Unit = {
 

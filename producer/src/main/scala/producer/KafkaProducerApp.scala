@@ -10,13 +10,13 @@ import scala.io.Source
 object KafkaProducerApp {
 
   def main(args: Array[String]): Unit = {
-    // runMain producer.KafkaProducerApp [rate] [limit]
+    // runMain producer.KafkaProducerApp [rate] [limit] [topic]
     val rate  = if (args.length > 0) args(0).toDouble else 3.0
     val limit = if (args.length > 1) args(1).toInt else Int.MaxValue
     require(rate > 0, "rate must be positive")
 
     val filePath = "data/submissions.jsonl"
-    val topic    = "code-submissions"
+    val topic    = if (args.length > 2) args(2) else "code-submissions"
 
     val props = new Properties()
     props.put("bootstrap.servers", "localhost:9092")

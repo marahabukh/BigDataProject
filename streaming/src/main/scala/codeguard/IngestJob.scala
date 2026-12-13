@@ -31,7 +31,7 @@ object IngestJob {
       .select(from_json(col("json"), KafkaReaderJob.submissionSchema).as("data"), col("kafka_time"))
       .select("data.*", "kafka_time")
 
-    val withTime = submissions
+    val withTime = KafkaReaderJob.fillGroups(submissions)
       .withColumn("event_time", coalesce(to_timestamp(col("timestamp")), col("kafka_time")))
 
 
@@ -41,8 +41,8 @@ object IngestJob {
       .withColumn("shingles", shinglesUdf(col("tokens")))
       .withColumn("num_tokens", size(col("tokens")))
       .withColumn("num_shingles", size(col("shingles")))
-      .select("submission_id", "student_id", "event_time", "code",
-        "num_tokens", "num_shingles", "tokens", "shingles")
+      .select("submission_id", "student_id", "university_id", "course_id", "assignment_id",
+        "event_time", "code", "num_tokens", "num_shingles", "tokens", "shingles")
 
     // every micro-batch of clean submissions goes into MongoDB (collection: submissions)
     processed.writeStream
@@ -56,7 +56,7 @@ object IngestJob {
 
     val windowCounts = processed
       .withWatermark("event_time", "10 minutes")
-      .groupBy(window(col("event_time"), "5 minutes"))
+      .groupBy(window(col("event_time"), "5 minutes"), col("university_id"), col("course_id"))
       .agg(
         count("*").as("submissions"),
         approx_count_distinct("student_id").as("students"),
@@ -65,17 +65,18 @@ object IngestJob {
       .select(
         col("window.start").as("window_start"),
         col("window.end").as("window_end"),
+        col("university_id"), col("course_id"),
         col("submissions"), col("students"), col("avg_tokens")
       )
 
     // "update" sends a window again every time its count changes,
-    // so we upsert by window_start: the newer row replaces the older one
+    // so we upsert by (window_start, university, course): the newer row replaces the older one
     windowCounts.writeStream
       .queryName("window_counts")
       .outputMode("update")
       .foreachBatch { (batch: DataFrame, _: Long) =>
-        MongoSink.upsert(batch, "window_stats", "window_start")
-        batch.orderBy("window_start").show(false)
+        MongoSink.upsert(batch, "window_stats", "window_start,university_id,course_id")
+        batch.orderBy("window_start", "university_id", "course_id").show(false)
       }
       .option("checkpointLocation", s"checkpoints/$topic/windows")
       .start()

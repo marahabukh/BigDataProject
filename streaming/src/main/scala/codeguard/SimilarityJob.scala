@@ -6,8 +6,8 @@ import org.apache.spark.sql.functions._
 
 // Job 2: live similarity detection.
 // Every new submission from Kafka is compared with all earlier submissions
-// using Nabeeha's saved MinHash LSH model. Similar pairs are sent as alerts
-// to the Kafka topic similarity-alerts.
+// of the same university, course and assignment, using Nabeeha's saved
+// MinHash LSH model. Similar pairs are sent as alerts to the Kafka topic similarity-alerts.
 object SimilarityJob {
 
   val Threshold = 0.7                       // similarity above this = alert
@@ -33,7 +33,7 @@ object SimilarityJob {
     val shinglesUdf = udf((tokens: Seq[String]) => Preprocessing.shingles(tokens))
 
     // Same reading and cleaning as Job 1
-    val submissions = spark.readStream
+    val raw = spark.readStream
       .format("kafka")
       .option("kafka.bootstrap.servers", "localhost:9092")
       .option("subscribe", inTopic)
@@ -42,16 +42,28 @@ object SimilarityJob {
       .selectExpr("CAST(value AS STRING) AS json", "timestamp AS kafka_time")
       .select(from_json(col("json"), KafkaReaderJob.submissionSchema).as("data"), col("kafka_time"))
       .select("data.*", "kafka_time")
+
+    val submissions = KafkaReaderJob.fillGroups(raw)
       .withColumn("event_time", coalesce(to_timestamp(col("timestamp")), col("kafka_time")))
       .filter(col("code").isNotNull)
       .withColumn("shingles", shinglesUdf(tokenizeUdf(col("code"))))
       .filter(size(col("shingles")) > 0)
-      .select("submission_id", "student_id", "event_time", "shingles")
+      .select("submission_id", "student_id", "university_id", "course_id", "assignment_id",
+        "event_time", "shingles")
+
+    val keep = Seq("submission_id", "student_id", "university_id", "course_id", "assignment_id",
+      "event_time", "features")
+
+    // Two submissions are only compared if they belong to the same
+    // university, course and assignment (copying is only meaningful there)
+    val sameGroup = KafkaReaderJob.GroupColumns
+      .map(c => col(s"datasetA.$c") === col(s"datasetB.$c"))
+      .reduce(_ && _)
 
     // For every micro-batch: compare, send alerts, remember the batch
     def checkBatch(batch: DataFrame, batchId: Long): Unit = {
       val fresh = hashingTF.transform(batch)
-        .select("submission_id", "student_id", "event_time", "features")
+        .select(keep.map(col): _*)
         .dropDuplicates("submission_id")
         .cache()
 
@@ -72,15 +84,24 @@ object SimilarityJob {
         val pairs: DataFrame =
           if (!haveHistory) inBatch
           else {
-            val seen = batch.sparkSession.read.parquet(SeenPath)
+            val seenRaw = batch.sparkSession.read.option("mergeSchema", "true").parquet(SeenPath)
+            // history saved before we had universities/courses gets "unknown"
+            val seen = KafkaReaderJob.GroupColumns
+              .foldLeft(seenRaw)((d, c) => if (d.columns.contains(c)) d else d.withColumn(c, lit(null).cast("string")))
+              .transform(KafkaReaderJob.fillGroups)
+              .select(keep.map(col): _*)
               .join(fresh.select("submission_id"), Seq("submission_id"), "left_anti")
             inBatch.unionByName(model.approxSimilarityJoin(fresh, seen, maxDistance, "distance").toDF())
           }
 
         val alerts = pairs
+          .filter(sameGroup)
           .select(
             col("datasetA.submission_id").as("submission_id"),
             col("datasetA.student_id").as("student_id"),
+            col("datasetA.university_id").as("university_id"),
+            col("datasetA.course_id").as("course_id"),
+            col("datasetA.assignment_id").as("assignment_id"),
             col("datasetB.submission_id").as("matched_submission_id"),
             col("datasetB.student_id").as("matched_student_id"),
             round(lit(1.0) - col("distance"), 4).as("similarity"))
