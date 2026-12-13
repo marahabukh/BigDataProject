@@ -1,4 +1,4 @@
-package codeguard
+package codeguard.analytics
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Paths}

@@ -1,4 +1,6 @@
-package codeguard
+package codeguard.minhash
+
+import codeguard.common.{Preprocessing}
 
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.functions._

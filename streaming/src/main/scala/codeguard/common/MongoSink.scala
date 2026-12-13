@@ -1,4 +1,4 @@
-package codeguard
+package codeguard.common
 
 import org.apache.spark.sql.DataFrame
 

@@ -1,4 +1,6 @@
-package codeguard
+package codeguard.job3_alerts
+
+import codeguard.common.{KafkaReaderJob, MongoSink}
 
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.functions.{col, from_json, try_to_timestamp}

@@ -109,7 +109,14 @@ Details on every job, the MongoDB collections and the test tools: [`streaming/RE
 producer/    dataset preparation and Kafka producer (Scala, sbt)
   data/      submissions.jsonl, ground_truth.csv
 streaming/   Spark jobs (Scala, sbt)
-  src/main/scala/codeguard/   all jobs
+  src/main/scala/codeguard/
+    job1_ingest/      Job 1 (IngestJob)
+    job2_similarity/  Job 2 (SimilarityJob)
+    job3_alerts/      Job 3 (AlertsToMongoJob)
+    analytics/        Spark SQL (AnalyticsJob) and the dashboard (DashboardJob)
+    minhash/          MinHash LSH, exact Jaccard, evaluation, benchmark, saved model
+    common/           shared code: Preprocessing, message schema, MongoSink
+    tools/            small demos
   models/    saved HashingTF + MinHash LSH model used by Job 2
   results/   evaluation and benchmark results
   dashboard/ generated dashboard (index.html)

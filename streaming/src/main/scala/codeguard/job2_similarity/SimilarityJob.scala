@@ -1,4 +1,6 @@
-package codeguard
+package codeguard.job2_similarity
+
+import codeguard.common.{Preprocessing, KafkaReaderJob}
 
 import org.apache.spark.ml.feature.{HashingTF, MinHashLSHModel}
 import org.apache.spark.sql.{DataFrame, SparkSession}

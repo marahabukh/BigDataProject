@@ -1,4 +1,6 @@
-package codeguard
+package codeguard.job1_ingest
+
+import codeguard.common.{Preprocessing, KafkaReaderJob, MongoSink}
 
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.functions._

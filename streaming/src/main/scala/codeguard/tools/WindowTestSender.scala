@@ -1,4 +1,4 @@
-package codeguard
+package codeguard.tools
 
 import java.util.Properties
 import org.apache.kafka.clients.producer.{KafkaProducer, ProducerRecord}
