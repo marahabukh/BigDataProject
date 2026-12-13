@@ -24,10 +24,14 @@ Dashboard <- Spark SQL <- MongoDB
 Every message on `code-submissions` is one JSON object:
 
 ```json
-{"submission_id":"sub_00001","student_id":"student_153","code":"def add(x, y):\n    return x + y","timestamp":"2026-12-10T20:23:52.123Z"}
+{"submission_id":"sub_00001","student_id":"student_017","university_id":"najah","course_id":"CS101","assignment_id":"hw2","code":"def add(x, y):\n    return x + y","timestamp":"2026-12-10T20:23:52.123Z"}
 ```
 
 - `timestamp` is an ISO 8601 string, set by the producer when it sends the message.
+- `university_id`, `course_id`, `assignment_id`: the public dataset has none of them, so the producer's
+  `AssignGroups` step simulates them (3 universities, 2 courses, 3 assignments). Every copy gets the same
+  university, course and assignment as its original. In real use they come from the submission system (e.g. Moodle).
+  Messages without them are treated as group `unknown`.
 - Which submissions are modified copies is NOT in the stream. It is kept apart in the producer's
   `data/ground_truth.csv` (`submission_id, original_submission_id, modification`) and used only for evaluation.
 
@@ -56,15 +60,17 @@ Kafka, Spark and the producer must run on the same laptop (`localhost:9092`).
 | `MongoSink` | Small helper that writes a DataFrame to a MongoDB collection (append or upsert). |
 | `AlertsToMongoJob` | Streaming job 3: reads `similarity-alerts` and saves the alerts to MongoDB. |
 | `AnalyticsJob` | Spark SQL over MongoDB, results saved to `dashboard_*` collections. |
+| `DashboardJob` | Reads the `dashboard_*` collections and writes `dashboard/index.html` (charts + filters). |
 
 ## Job 2: live similarity (`SimilarityJob`)
 
 Reads `code-submissions`, cleans each submission like Job 1, turns its shingles into a MinHash signature with
-Nabeeha's saved model (`models/hashing_tf`, `models/minhash_lsh`), and compares it with every earlier submission.
+Nabeeha's saved model (`models/hashing_tf`, `models/minhash_lsh`), and compares it with every earlier submission
+of the same university, course and assignment.
 Pairs with similarity above 0.7 (from different students) are sent as JSON alerts to `similarity-alerts`:
 
 ```json
-{"submission_id":"sub_00005","student_id":"student_033","matched_submission_id":"sub_02689","matched_student_id":"student_121","similarity":1.0,"detected_at":"2026-12-12T00:34:33.673+02:00"}
+{"submission_id":"sub_00005","student_id":"student_033","university_id":"najah","course_id":"CS101","assignment_id":"hw1","matched_submission_id":"sub_02689","matched_student_id":"student_041","similarity":1.0,"detected_at":"2026-12-12T00:34:33.673+02:00"}
 ```
 
 Earlier submissions are kept in `state/seen_submissions` (Parquet), so each new one is checked against all history.
@@ -75,12 +81,25 @@ Run: start Kafka, run `SimilarityJob` with no arguments, then start the producer
 | Collection | Written by | Content |
 |---|---|---|
 | `submissions` | `IngestJob` (Job 1) | every clean submission: tokens, shingles, counts |
-| `window_stats` | `IngestJob` (Job 1) | counts per 5-minute window, one row per window (upsert on `window_start`) |
+| `window_stats` | `IngestJob` (Job 1) | counts per 5-minute window and university + course (upsert on `window_start,university_id,course_id`) |
 | `alerts` | `AlertsToMongoJob` (Job 3) | every alert from `similarity-alerts` |
 | `dashboard_*` | `AnalyticsJob` (Spark SQL) | totals, top students, top pairs, similarity buckets, submissions over time |
+| `dashboard_group_summary` | `AnalyticsJob` | per university + course + assignment: submissions, alerts, flagged students, alerts per 100 |
+| `dashboard_alert_details` | `AnalyticsJob` | every alert JOINed with both submissions (code, time, size) for the side-by-side view |
+| `dashboard_windows_by_course` | `AnalyticsJob` | submissions per 5-minute window for each university + course |
 
 `MongoSink.write` appends a batch to a collection; `MongoSink.upsert` replaces the row with the same key.
-Order to run: Kafka and MongoDB up -> `IngestJob`, `SimilarityJob`, `AlertsToMongoJob` -> producer -> `AnalyticsJob`.
+
+## Run everything (full demo)
+
+1. Kafka and MongoDB up.
+2. Data (only once, in `producer/`): `PrepareData <python_xxx.jsonl.gz>` then `AssignGroups`.
+   The repo already contains the prepared `data/submissions.jsonl` and `data/ground_truth.csv`.
+3. In `streaming/` run `IngestJob`, `SimilarityJob`, `AlertsToMongoJob` (each in its own Run window).
+4. Run the producer `producer.KafkaProducerApp` with program arguments `rate limit [topic]`, e.g. `10 300`.
+5. Run `AnalyticsJob`, then `DashboardJob`, and open `streaming/dashboard/index.html`.
+   Use the filters (university, course, assignment); click a pair to see both codes side by side.
+   To refresh: run `AnalyticsJob` and `DashboardJob` again.
 
 ## Test tools (never touch the real topic)
 

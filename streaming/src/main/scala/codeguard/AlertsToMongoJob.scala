@@ -8,6 +8,9 @@ object AlertsToMongoJob {
   private val alertSchema = new StructType()
     .add("submission_id", StringType)
     .add("student_id", StringType)
+    .add("university_id", StringType)
+    .add("course_id", StringType)
+    .add("assignment_id", StringType)
     .add("matched_submission_id", StringType)
     .add("matched_student_id", StringType)
     .add("similarity", DoubleType)
@@ -23,12 +26,13 @@ object AlertsToMongoJob {
       val alerts = spark.readStream
         .format("kafka")
         .option("kafka.bootstrap.servers", "localhost:9092")
-        .option("subscribe", "similarity-alerts")
+        .option("subscribe", args.headOption.getOrElse("similarity-alerts"))
         .option("startingOffsets", "earliest")
         .load()
         .selectExpr("CAST(value AS STRING) AS json")
         .select(from_json(col("json"), alertSchema).as("alert"))
         .select("alert.*")
+        .transform(KafkaReaderJob.fillGroups) // old alerts without a course get "unknown"
         .withColumn("detected_at", try_to_timestamp(col("detected_at")))
         .filter(col("detected_at").isNotNull)
 
