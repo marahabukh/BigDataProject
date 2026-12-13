@@ -1,0 +1,130 @@
+# CodeGuard: real-time source code similarity detection
+
+Big Data Engineering (10672333), An-Najah National University, Fall 2026. Instructor: Dr. Hamed Abdelhaq.
+
+**Question we answer:** which student submissions are near-copies of each other, in which course and
+assignment, and who is involved? A teacher gets live alerts and a dashboard that shows the two codes side by side.
+
+## Pipeline
+
+```
+CodeSearchNet (Python functions)
+   -> PrepareData + AssignGroups (3000 originals + 600 modified copies, university/course/assignment)
+   -> Producer (KafkaProducerApp, controlled rate, JSON + timestamp)
+   -> Kafka topic code-submissions (3 partitions)
+        -> Job 1 IngestJob: clean, tokens + shingles, 5-min windows with 10-min watermark -> MongoDB
+        -> Job 2 SimilarityJob: MinHash LSH (saved model), same course + assignment only
+             -> Kafka topic similarity-alerts (1 partition)
+                  -> Job 3 AlertsToMongoJob -> MongoDB
+   MongoDB -> AnalyticsJob (Spark SQL) -> dashboard_* collections -> DashboardJob -> dashboard/index.html
+   Batch evaluation: MinHash LSH vs exact Jaccard vs ground truth (error, time)
+```
+
+| Requirement | Where |
+|---|---|
+| Kafka between source and Spark | `producer/` -> `code-submissions` -> `streaming/` |
+| Structured Streaming, stateful, from Kafka | `IngestJob` (5-minute windows, 10-minute watermark), `SimilarityJob`, `AlertsToMongoJob` |
+| Spark SQL / DataFrames | `Preprocessing`, `AnalyticsJob` (aggregations, window functions, joins) |
+| Probabilistic data structure | MinHash LSH (`MinHashSimilarity`, `SaveMinHashModel`, used live in `SimilarityJob`); HyperLogLog++ (`approx_count_distinct`) for distinct students per window |
+| Exact vs approximate comparison | `ExactJaccard`, `Evaluation`, `MinHashBenchmark`, `PerformanceComparison`, results in `streaming/results/` |
+| Storage | MongoDB database `codeguard` |
+| Visualisation | `streaming/dashboard/index.html` (open in a browser) |
+
+## Data
+
+- **Source:** [CodeSearchNet](https://github.com/github/CodeSearchNet), Python split (`python_*.jsonl.gz`).
+  Husain, H., Wu, H.-H., Gazit, T., Allamanis, M. and Brockschmidt, M. (2019).
+  *CodeSearchNet Challenge: Evaluating the State of Semantic Code Search.* arXiv:1909.09436.
+  The functions come from public open-source GitHub repositories; each one keeps the license of its original repository.
+- `producer/PrepareData` keeps 3000 Python functions (5 to 80 lines) and makes 600 modified copies:
+  renamed variables, added comments, or both (fixed random seed 42).
+- `producer/AssignGroups` simulates what a submission system (e.g. Moodle) would send: every submission gets a
+  university (`najah`, `birzeit`, `hebron`), a course (`CS101`, `CS201`) and an assignment (`hw1`-`hw3`).
+  Every copy stays in the same group as its original, by another student of the same university.
+- The prepared data is in the repo: `producer/data/submissions.jsonl` (3600 lines) and
+  `producer/data/ground_truth.csv` (which submissions are copies of which; used only for evaluation, never streamed).
+
+Message on `code-submissions`:
+
+```json
+{"submission_id":"sub_00001","student_id":"student_192","university_id":"hebron","course_id":"CS101","assignment_id":"hw1","code":"def ...","timestamp":"2026-12-13T01:52:58.123Z"}
+```
+
+## Requirements
+
+- Windows 11, Java 21, IntelliJ IDEA with the Scala plugin (sbt), Scala 2.13.18, Spark 4.2.0
+- Kafka 4.1.0 (KRaft mode) at `C:\kafka`
+- MongoDB running locally on `mongodb://127.0.0.1:27017`
+- Hadoop winutils at `C:\hadoop` with `HADOOP_HOME` set (needed by Spark on Windows)
+- Internet in the browser for the dashboard charts (Chart.js from a CDN)
+
+## Setup (first time only)
+
+Kafka storage and topics (PowerShell, in `C:\kafka`):
+
+```powershell
+$env:KAFKA_HEAP_OPTS="-Xmx1G -Xms1G"
+$id = .\bin\windows\kafka-storage.bat random-uuid
+.\bin\windows\kafka-storage.bat format --standalone -t $id -c config\server.properties
+.\bin\windows\kafka-server-start.bat config\server.properties
+```
+
+In a second window, once Kafka is up:
+
+```powershell
+cd C:\kafka
+.\bin\windows\kafka-topics.bat --bootstrap-server localhost:9092 --create --topic code-submissions --partitions 3 --replication-factor 1
+.\bin\windows\kafka-topics.bat --bootstrap-server localhost:9092 --create --topic similarity-alerts --partitions 1 --replication-factor 1
+```
+
+## Run the whole system
+
+1. Start Kafka (keep the window open):
+   ```powershell
+   cd C:\kafka; $env:KAFKA_HEAP_OPTS="-Xmx1G -Xms1G"; .\bin\windows\kafka-server-start.bat config\server.properties
+   ```
+2. Open `streaming/` in IntelliJ and run, each in its own Run window:
+   `IngestJob`, `SimilarityJob`, `AlertsToMongoJob`.
+3. Open `producer/` in IntelliJ and run `producer.KafkaProducerApp` with program arguments `rate limit`,
+   e.g. `10 300` (10 submissions per second, 300 in total). No arguments = 3 per second, all 3600.
+4. When the jobs have processed the batches, run `AnalyticsJob`, then `DashboardJob` (both in `streaming/`).
+5. Open `streaming/dashboard/index.html`. Pick a university, course and assignment; click a pair to see both codes.
+
+Details on every job, the MongoDB collections and the test tools: [`streaming/README.md`](streaming/README.md).
+
+## Results (full run, 3600 submissions)
+
+| | Value |
+|---|---|
+| Alerts (similarity > 0.7, different students, same course + assignment) | 625 |
+| Copies found (recall vs ground truth) | 600 / 600 = 100% |
+| Alerts that are real copies (precision vs ground truth) | 600 / 625 = 96% |
+| Precision before grouping by course + assignment | 56.7% |
+| MinHash LSH vs exact Jaccard (5 hash tables) | same 1058 pairs, error 0 |
+| Running time, MinHash LSH vs exact Jaccard | 28 s vs 237 s |
+
+## Repository layout
+
+```
+producer/    dataset preparation and Kafka producer (Scala, sbt)
+  data/      submissions.jsonl, ground_truth.csv
+streaming/   Spark jobs (Scala, sbt)
+  src/main/scala/codeguard/   all jobs
+  models/    saved HashingTF + MinHash LSH model used by Job 2
+  results/   evaluation and benchmark results
+  dashboard/ generated dashboard (index.html)
+```
+
+## Team
+
+| Member | Part |
+|---|---|
+| Marah Abukharmah | Spark Structured Streaming (Job 1, Job 2), integration |
+| Noor Mashaqi | Dataset (CodeSearchNet), data preparation, Kafka producer |
+| Nabeeha Awadeh | MinHash LSH, exact Jaccard, evaluation, saved model |
+| Tleen Bsharah | MongoDB, Job 3, Spark SQL analytics, dashboard |
+
+## Notes
+
+- Never delete a Kafka topic on Windows: Kafka cannot rename the folder, marks the log directory as failed and stops.
+- Each streaming job keeps its progress in `streaming/checkpoints/`; delete it (and `streaming/state/`) to process a topic again from the start.
