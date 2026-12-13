@@ -4,13 +4,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import scala.io.Source
 import scala.util.Random
 
-// Step 2 of the data preparation (run after PrepareData).
-// The public dataset has no university, course or assignment, so we simulate them:
-//   - every student belongs to one university
-//   - every original submission gets a random course and assignment at its university
-//   - every modified copy gets the SAME university, course and assignment as its original,
-//     and a different student from that university (that is how copying happens in real life)
-// ground_truth.csv is not changed. The result overwrites data/submissions.jsonl.
 object AssignGroups {
   val Universities = Vector("najah", "birzeit", "hebron")
   val Courses      = Vector("CS101", "CS201")

@@ -34,7 +34,7 @@ object AlertsToMongoJob {
         .selectExpr("CAST(value AS STRING) AS json")
         .select(from_json(col("json"), alertSchema).as("alert"))
         .select("alert.*")
-        .transform(KafkaReaderJob.fillGroups) // old alerts without a course get "unknown"
+        .transform(KafkaReaderJob.fillGroups)
         .withColumn("detected_at", try_to_timestamp(col("detected_at")))
         .filter(col("detected_at").isNotNull)
 

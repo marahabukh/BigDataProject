@@ -63,7 +63,6 @@ object AnalyticsJob {
       submissions.createOrReplaceTempView("submissions")
       windowStats.createOrReplaceTempView("window_stats")
 
-      // one row per submission (a message can reach Kafka twice if the producer is re-run)
       spark.sql("""
         SELECT * FROM (
           SELECT *, ROW_NUMBER() OVER (PARTITION BY submission_id ORDER BY event_time) AS rn
@@ -127,7 +126,6 @@ object AnalyticsJob {
       similarityDistribution.show()
       saveDashboard(similarityDistribution, "dashboard_similarity_distribution")
 
-      // window_stats has one row per (window, university, course), so we add them up per window
       val submissionsOverTime = spark.sql("""
         SELECT window_start, window_end, SUM(submissions) AS submissions
         FROM window_stats
@@ -138,10 +136,7 @@ object AnalyticsJob {
       submissionsOverTime.show()
       saveDashboard(submissionsOverTime, "dashboard_submissions_over_time")
 
-      // ---- per university / course / assignment (used by the dashboard filters) ----
 
-      // 6. For every university + course + assignment: submissions, alerts, flagged students,
-      //    and alerts per 100 submissions (which course/assignment has the most copying?)
       val groupSummary = spark.sql("""
         WITH subs AS (
           SELECT university_id, course_id, assignment_id, COUNT(*) AS submissions
@@ -177,8 +172,6 @@ object AnalyticsJob {
       groupSummary.show(30, truncate = false)
       saveDashboard(groupSummary, "dashboard_group_summary")
 
-      // 7. Every alert joined with BOTH submissions, so the teacher can see the two codes
-      //    side by side, when each one was submitted, and how long each one is
       val alertDetails = spark.sql("""
         SELECT a.university_id, a.course_id, a.assignment_id,
                a.submission_id, a.student_id, s1.event_time AS submitted_at, s1.num_tokens AS tokens,
@@ -194,7 +187,6 @@ object AnalyticsJob {
       alertDetails.drop("code", "matched_code").show(10, truncate = false)
       saveDashboard(alertDetails, "dashboard_alert_details")
 
-      // 8. Submissions per 5-minute window for each university + course
       val windowsByCourse = spark.sql("""
         SELECT window_start, window_end, university_id, course_id, submissions
         FROM window_stats

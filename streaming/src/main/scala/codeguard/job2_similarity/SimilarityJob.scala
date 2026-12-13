@@ -6,14 +6,10 @@ import org.apache.spark.ml.feature.{HashingTF, MinHashLSHModel}
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.functions._
 
-// Job 2: live similarity detection.
-// Every new submission from Kafka is compared with all earlier submissions
-// of the same university, course and assignment, using Nabeeha's saved
-// MinHash LSH model. Similar pairs are sent as alerts to the Kafka topic similarity-alerts.
 object SimilarityJob {
 
-  val Threshold = 0.7                       // similarity above this = alert
-  val SeenPath  = "state/seen_submissions"  // every submission already checked
+  val Threshold = 0.7
+  val SeenPath  = "state/seen_submissions"
 
   def main(args: Array[String]): Unit = {
 
@@ -27,14 +23,12 @@ object SimilarityJob {
       .getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
 
-    // Nabeeha's saved model: shingles -> features -> MinHash signature
     val hashingTF = HashingTF.load("models/hashing_tf")
     val model     = MinHashLSHModel.load("models/minhash_lsh")
 
     val tokenizeUdf = udf((code: String) => Preprocessing.tokenize(code))
     val shinglesUdf = udf((tokens: Seq[String]) => Preprocessing.shingles(tokens))
 
-    // Same reading and cleaning as Job 1
     val raw = spark.readStream
       .format("kafka")
       .option("kafka.bootstrap.servers", "localhost:9092")
@@ -56,13 +50,10 @@ object SimilarityJob {
     val keep = Seq("submission_id", "student_id", "university_id", "course_id", "assignment_id",
       "event_time", "features")
 
-    // Two submissions are only compared if they belong to the same
-    // university, course and assignment (copying is only meaningful there)
     val sameGroup = KafkaReaderJob.GroupColumns
       .map(c => col(s"datasetA.$c") === col(s"datasetB.$c"))
       .reduce(_ && _)
 
-    // For every micro-batch: compare, send alerts, remember the batch
     def checkBatch(batch: DataFrame, batchId: Long): Unit = {
       val fresh = hashingTF.transform(batch)
         .select(keep.map(col): _*)
@@ -74,7 +65,6 @@ object SimilarityJob {
         val maxDistance = 1.0 - Threshold
         val haveHistory = new java.io.File(SeenPath).exists()
 
-        // a) new submissions vs each other (the later one is the "new" one)
         val inBatch: DataFrame = model.approxSimilarityJoin(fresh, fresh, maxDistance, "distance").toDF()
           .filter(col("datasetA.submission_id") =!= col("datasetB.submission_id"))
           .filter(
@@ -82,12 +72,10 @@ object SimilarityJob {
               (col("datasetA.event_time") === col("datasetB.event_time") &&
                 col("datasetA.submission_id") > col("datasetB.submission_id")))
 
-        // b) new submissions vs everything seen in earlier batches
         val pairs: DataFrame =
           if (!haveHistory) inBatch
           else {
             val seenRaw = batch.sparkSession.read.option("mergeSchema", "true").parquet(SeenPath)
-            // history saved before we had universities/courses gets "unknown"
             val seen = KafkaReaderJob.GroupColumns
               .foldLeft(seenRaw)((d, c) => if (d.columns.contains(c)) d else d.withColumn(c, lit(null).cast("string")))
               .transform(KafkaReaderJob.fillGroups)
@@ -113,7 +101,6 @@ object SimilarityJob {
 
         val alertCount = alerts.count()
 
-        // send alerts to Kafka as JSON
         alerts
           .select(col("submission_id").as("key"), to_json(struct(alerts.columns.map(col): _*)).as("value"))
           .write
@@ -122,7 +109,6 @@ object SimilarityJob {
           .option("topic", outTopic)
           .save()
 
-        // remember this batch for the next ones
         fresh.write.mode("append").parquet(SeenPath)
 
         println(s"Batch $batchId: $newCount new submissions, $alertCount alerts sent to $outTopic")
