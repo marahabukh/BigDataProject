@@ -49,18 +49,23 @@ Every message on `code-submissions` is one JSON object:
 
 Kafka, Spark and the producer must run on the same laptop (`localhost:9092`).
 
-## Code
+## Code (one folder per job, in `src/main/scala/codeguard/`)
 
-| File | What it does |
-|---|---|
-| `KafkaReaderJob` | Reads `code-submissions` and prints the raw submissions. Holds the agreed message schema. |
-| `Preprocessing` | Cleans code into tokens (names -> ID, strings -> STR, numbers -> NUM, comments dropped) and 3-token shingles. |
-| `IngestJob` | Streaming job 1: read, clean, tokens + shingles, and counts per 5-minute window with a 10-minute watermark. Saves both to MongoDB. |
-| `SimilarityJob` | Streaming job 2: live MinHash similarity, alerts to `similarity-alerts`. |
-| `MongoSink` | Small helper that writes a DataFrame to a MongoDB collection (append or upsert). |
-| `AlertsToMongoJob` | Streaming job 3: reads `similarity-alerts` and saves the alerts to MongoDB. |
-| `AnalyticsJob` | Spark SQL over MongoDB, results saved to `dashboard_*` collections. |
-| `DashboardJob` | Reads the `dashboard_*` collections and writes `dashboard/index.html` (charts + filters). |
+| Folder | File | What it does |
+|---|---|---|
+| `job1_ingest/` | `IngestJob` | Streaming job 1: read, clean, tokens + shingles, and counts per 5-minute window with a 10-minute watermark. Saves both to MongoDB. |
+| `job2_similarity/` | `SimilarityJob` | Streaming job 2: live MinHash similarity, alerts to `similarity-alerts`. |
+| `job3_alerts/` | `AlertsToMongoJob` | Streaming job 3: reads `similarity-alerts` and saves the alerts to MongoDB. |
+| `analytics/` | `AnalyticsJob` | Spark SQL over MongoDB, results saved to `dashboard_*` collections. |
+| `analytics/` | `DashboardJob` | Reads the `dashboard_*` collections and writes `dashboard/index.html` (charts + filters). |
+| `minhash/` | `MinHashSimilarity`, `ExactJaccard`, `Evaluation`, `MinHashBenchmark`, `PerformanceComparison`, `SaveMinHashModel` | Nabeeha's batch part: MinHash LSH vs exact Jaccard, evaluation, benchmark, and the saved model used by Job 2. |
+| `common/` | `Preprocessing` | Cleans code into tokens (names -> ID, strings -> STR, numbers -> NUM, comments dropped) and 3-token shingles. |
+| `common/` | `KafkaReaderJob` | Reads `code-submissions` and prints the raw submissions. Holds the agreed message schema. |
+| `common/` | `MongoSink` | Small helper that writes a DataFrame to a MongoDB collection (append or upsert). |
+| `tools/` | `PreprocessingDemo`, `WindowTestSender` | Small demos for the discussion (see "Test tools"). |
+
+In IntelliJ every `object` with a `main` can still be started with the green Run arrow next to it.
+Full names, e.g. `codeguard.job1_ingest.IngestJob`, `codeguard.job2_similarity.SimilarityJob`.
 
 ## Job 2: live similarity (`SimilarityJob`)
 

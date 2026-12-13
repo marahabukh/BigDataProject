@@ -1,4 +1,6 @@
-package codeguard
+package codeguard.analytics
+
+import codeguard.common.{KafkaReaderJob}
 
 import org.apache.spark.sql.{DataFrame, SparkSession}
 

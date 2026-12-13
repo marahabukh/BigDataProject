@@ -1,4 +1,6 @@
-package codeguard
+package codeguard.tools
+
+import codeguard.common.{Preprocessing}
 
 
 object PreprocessingDemo {
