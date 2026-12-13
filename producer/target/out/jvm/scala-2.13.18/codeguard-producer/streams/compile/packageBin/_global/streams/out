@@ -1,0 +1,14 @@
+[0m[[0m[0mdebug[0m] [0m[0mPackaging C:\Users\Administrator\Documents\GitHub\BigDataProject\producer\target\out\jvm\scala-2.13.18\codeguard-producer\codeguard-producer_2.13-0.1.0-SNAPSHOT.jar ...[0m
+[0m[[0m[0mdebug[0m] [0m[0mInput file mappings:[0m
+[0m[[0m[0mdebug[0m] [0m[0m	PrepareData$$anonfun$1.class[0m
+[0m[[0m[0mdebug[0m] [0m[0m	  C:\Users\Administrator\Documents\GitHub\BigDataProject\producer\target\out\jvm\scala-2.13.18\codeguard-producer\classes\PrepareData$$anonfun$1.class[0m
+[0m[[0m[0mdebug[0m] [0m[0m	PrepareData$.class[0m
+[0m[[0m[0mdebug[0m] [0m[0m	  C:\Users\Administrator\Documents\GitHub\BigDataProject\producer\target\out\jvm\scala-2.13.18\codeguard-producer\classes\PrepareData$.class[0m
+[0m[[0m[0mdebug[0m] [0m[0m	PrepareData.class[0m
+[0m[[0m[0mdebug[0m] [0m[0m	  C:\Users\Administrator\Documents\GitHub\BigDataProject\producer\target\out\jvm\scala-2.13.18\codeguard-producer\classes\PrepareData.class[0m
+[0m[[0m[0mdebug[0m] [0m[0m	producer\KafkaProducerApp$.class[0m
+[0m[[0m[0mdebug[0m] [0m[0m	  C:\Users\Administrator\Documents\GitHub\BigDataProject\producer\target\out\jvm\scala-2.13.18\codeguard-producer\classes\producer\KafkaProducerApp$.class[0m
+[0m[[0m[0mdebug[0m] [0m[0m	producer\KafkaProducerApp.class[0m
+[0m[[0m[0mdebug[0m] [0m[0m	  C:\Users\Administrator\Documents\GitHub\BigDataProject\producer\target\out\jvm\scala-2.13.18\codeguard-producer\classes\producer\KafkaProducerApp.class[0m
+[0m[[0m[0mdebug[0m] [0m[0mDone packaging.[0m
+[0m[[0m[0mdebug[0m] [0m[0mwrote ${OUT}/jvm/scala-2.13.18/codeguard-producer/codeguard-producer_2.13-0.1.0-SNAPSHOT.jar[0m
