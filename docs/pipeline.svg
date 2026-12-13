@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="670" viewBox="0 0 1000 670" font-family="Segoe UI, Arial, Helvetica, sans-serif" role="img">
+  <title>CodeGuard pipeline</title>
+  <desc>Dataset to producer to Kafka. Job 1 and Job 2 read from Kafka. Job 2 sends alerts to a second Kafka topic, Job 3 saves them. Everything lands in MongoDB, Spark SQL analyses it, and the dashboard shows the result.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#4a4a4a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="670" fill="#ffffff"/>
+
+  <g fill="none" stroke="#4a4a4a" stroke-width="1.6" marker-end="url(#a)">
+    <line x1="190" y1="75" x2="228" y2="75"/>
+    <line x1="390" y1="75" x2="428" y2="75"/>
+    <path d="M470 110 V140 H310 V168"/>
+    <path d="M550 110 V140 H710 V168"/>
+    <line x1="590" y1="205" x2="628" y2="205"/>
+    <line x1="710" y1="240" x2="710" y2="298"/>
+    <line x1="790" y1="335" x2="828" y2="335"/>
+    <line x1="310" y1="240" x2="310" y2="428"/>
+    <line x1="910" y1="370" x2="910" y2="428"/>
+    <line x1="310" y1="505" x2="310" y2="558"/>
+    <line x1="390" y1="595" x2="428" y2="595"/>
+    <line x1="590" y1="595" x2="628" y2="595"/>
+  </g>
+  <g fill="none" stroke="#993556" stroke-width="1.6" stroke-dasharray="6 5" marker-end="url(#a)">
+    <line x1="110" y1="110" x2="110" y2="168"/>
+    <path d="M110 240 V272 H510 V242"/>
+  </g>
+
+  <g stroke-width="1.3">
+    <rect x="30" y="40" width="160" height="70" rx="8" fill="#FAECE7" stroke="#993C1D"/>
+    <rect x="230" y="40" width="160" height="70" rx="8" fill="#FAECE7" stroke="#993C1D"/>
+    <rect x="430" y="40" width="160" height="70" rx="8" fill="#F1EFE8" stroke="#5F5E5A"/>
+
+    <rect x="30" y="170" width="160" height="70" rx="8" fill="#FBEAF0" stroke="#993556" stroke-dasharray="6 4"/>
+    <rect x="230" y="170" width="160" height="70" rx="8" fill="#EEEDFE" stroke="#534AB7"/>
+    <rect x="430" y="170" width="160" height="70" rx="8" fill="#FBEAF0" stroke="#993556"/>
+    <rect x="630" y="170" width="160" height="70" rx="8" fill="#EEEDFE" stroke="#534AB7"/>
+
+    <rect x="630" y="300" width="160" height="70" rx="8" fill="#F1EFE8" stroke="#5F5E5A"/>
+    <rect x="830" y="300" width="160" height="70" rx="8" fill="#EEEDFE" stroke="#534AB7"/>
+
+    <rect x="230" y="430" width="760" height="75" rx="8" fill="#E1F5EE" stroke="#0F6E56"/>
+
+    <rect x="230" y="560" width="160" height="70" rx="8" fill="#EEEDFE" stroke="#534AB7"/>
+    <rect x="430" y="560" width="160" height="70" rx="8" fill="#EEEDFE" stroke="#534AB7"/>
+    <rect x="630" y="560" width="160" height="70" rx="8" fill="#E6F1FB" stroke="#185FA5"/>
+  </g>
+
+  <g text-anchor="middle">
+    <g fill="#712B13"><text x="110" y="64" font-size="15" font-weight="600">CodeSearchNet</text><text x="110" y="83" font-size="12" fill="#993C1D">3000 Python functions</text><text x="110" y="99" font-size="12" fill="#993C1D">+ 600 copies</text></g>
+    <g fill="#712B13"><text x="310" y="64" font-size="15" font-weight="600">Producer</text><text x="310" y="83" font-size="12" fill="#993C1D">controlled rate, JSON</text><text x="310" y="99" font-size="12" fill="#993C1D">Noor</text></g>
+    <g fill="#2C2C2A"><text x="510" y="64" font-size="15" font-weight="600">Kafka</text><text x="510" y="83" font-size="12" fill="#5F5E5A">code-submissions</text><text x="510" y="99" font-size="12" fill="#5F5E5A">3 partitions</text></g>
+
+    <g fill="#72243E"><text x="110" y="194" font-size="15" font-weight="600">MinHash vs Exact</text><text x="110" y="213" font-size="12" fill="#993556">batch evaluation</text><text x="110" y="229" font-size="12" fill="#993556">Nabeeha</text></g>
+    <g fill="#3C3489"><text x="310" y="194" font-size="15" font-weight="600">Job 1: Ingest</text><text x="310" y="213" font-size="12" fill="#534AB7">clean + 5-min windows</text><text x="310" y="229" font-size="12" fill="#534AB7">Marah</text></g>
+    <g fill="#72243E"><text x="510" y="194" font-size="15" font-weight="600">MinHash model</text><text x="510" y="213" font-size="12" fill="#993556">saved, used by Job 2</text><text x="510" y="229" font-size="12" fill="#993556">Nabeeha</text></g>
+    <g fill="#3C3489"><text x="710" y="194" font-size="15" font-weight="600">Job 2: Similarity</text><text x="710" y="213" font-size="12" fill="#534AB7">live MinHash LSH</text><text x="710" y="229" font-size="12" fill="#534AB7">Marah</text></g>
+
+    <g fill="#2C2C2A"><text x="710" y="324" font-size="15" font-weight="600">Kafka</text><text x="710" y="343" font-size="12" fill="#5F5E5A">similarity-alerts</text><text x="710" y="359" font-size="12" fill="#5F5E5A">1 partition</text></g>
+    <g fill="#3C3489"><text x="910" y="324" font-size="15" font-weight="600">Job 3: Alerts</text><text x="910" y="343" font-size="12" fill="#534AB7">alerts to MongoDB</text><text x="910" y="359" font-size="12" fill="#534AB7">Tleen</text></g>
+
+    <g fill="#085041"><text x="610" y="458" font-size="15" font-weight="600">MongoDB (database codeguard)</text><text x="610" y="480" font-size="12" fill="#0F6E56">submissions   |   window_stats   |   alerts   |   dashboard_*</text></g>
+
+    <g fill="#3C3489"><text x="310" y="584" font-size="15" font-weight="600">AnalyticsJob</text><text x="310" y="603" font-size="12" fill="#534AB7">Spark SQL queries</text><text x="310" y="619" font-size="12" fill="#534AB7">Tleen</text></g>
+    <g fill="#3C3489"><text x="510" y="584" font-size="15" font-weight="600">DashboardJob</text><text x="510" y="603" font-size="12" fill="#534AB7">builds the HTML page</text><text x="510" y="619" font-size="12" fill="#534AB7">Tleen</text></g>
+    <g fill="#0C447C"><text x="710" y="584" font-size="15" font-weight="600">Dashboard</text><text x="710" y="603" font-size="12" fill="#185FA5">filters + codes side by side</text><text x="710" y="619" font-size="12" fill="#185FA5">index.html</text></g>
+  </g>
+
+  <g font-size="12" fill="#6b6b6b">
+    <text x="124" y="264" text-anchor="start">saves the model</text>
+    <text x="30" y="660" text-anchor="start">Solid arrows: data flow. Dashed: offline evaluation.</text>
+  </g>
+</svg>

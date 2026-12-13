@@ -7,18 +7,13 @@ assignment, and who is involved? A teacher gets live alerts and a dashboard that
 
 ## Pipeline
 
-```
-CodeSearchNet (Python functions)
-   -> PrepareData + AssignGroups (3000 originals + 600 modified copies, university/course/assignment)
-   -> Producer (KafkaProducerApp, controlled rate, JSON + timestamp)
-   -> Kafka topic code-submissions (3 partitions)
-        -> Job 1 IngestJob: clean, tokens + shingles, 5-min windows with 10-min watermark -> MongoDB
-        -> Job 2 SimilarityJob: MinHash LSH (saved model), same course + assignment only
-             -> Kafka topic similarity-alerts (1 partition)
-                  -> Job 3 AlertsToMongoJob -> MongoDB
-   MongoDB -> AnalyticsJob (Spark SQL) -> dashboard_* collections -> DashboardJob -> dashboard/index.html
-   Batch evaluation: MinHash LSH vs exact Jaccard vs ground truth (error, time)
-```
+![CodeGuard pipeline](docs/pipeline.svg)
+
+In words: `PrepareData` and `AssignGroups` build 3000 originals + 600 modified copies and give every submission a
+university, course and assignment. The producer sends them to Kafka (`code-submissions`). Job 1 cleans them and counts
+5-minute windows (10-minute watermark). Job 2 compares each new submission with the earlier ones of the same course and
+assignment using the saved MinHash LSH model, and sends alerts to `similarity-alerts`. Job 3 saves the alerts.
+Spark SQL (`AnalyticsJob`) answers the questions from MongoDB and `DashboardJob` builds the dashboard page.
 
 | Requirement | Where |
 |---|---|
