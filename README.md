@@ -13,7 +13,7 @@ In words: `PrepareData` and `AssignGroups` build 3000 originals + 600 modified c
 university, course and assignment. The producer sends them to Kafka (`code-submissions`). Job 1 cleans them and counts
 5-minute windows (10-minute watermark). Job 2 compares each new submission with the earlier ones of the same course and
 assignment using the saved MinHash LSH model, and sends alerts to `similarity-alerts`. Job 3 saves the alerts.
-Spark SQL (`AnalyticsJob`) answers the questions from MongoDB and `DashboardJob` builds the dashboard page.
+Spark SQL (`AnalyticsJob`) answers the questions from MongoDB and `LiveDashboardServer` serves a live dashboard that reads MongoDB.
 
 | Requirement | Where |
 |---|---|
@@ -21,9 +21,9 @@ Spark SQL (`AnalyticsJob`) answers the questions from MongoDB and `DashboardJob`
 | Structured Streaming, stateful, from Kafka | `IngestJob` (5-minute windows, 10-minute watermark), `SimilarityJob`, `AlertsToMongoJob` |
 | Spark SQL / DataFrames | `Preprocessing`, `AnalyticsJob` (aggregations, window functions, joins) |
 | Probabilistic data structure | MinHash LSH (`MinHashSimilarity`, `SaveMinHashModel`, used live in `SimilarityJob`); HyperLogLog++ (`approx_count_distinct`) for distinct students per window |
-| Exact vs approximate comparison | `ExactJaccard`, `Evaluation`, `MinHashBenchmark`, `PerformanceComparison`, results in `streaming/results/` |
+| Exact vs approximate comparison | `ExactJaccard`, `Evaluation`, `MinHashBenchmark`, `PerformanceComparison`, results are printed on run and written to `streaming/results/` (not committed) |
 | Storage | MongoDB database `codeguard` |
-| Visualisation | `streaming/dashboard/index.html` (open in a browser) |
+| Visualisation | `LiveDashboardServer` and `streaming/dashboard/live.html` (open http://127.0.0.1:8080) |
 
 ## Data
 
@@ -51,7 +51,6 @@ Message on `code-submissions`:
 - Kafka 4.1.0 (KRaft mode) at `C:\kafka`
 - MongoDB running locally on `mongodb://127.0.0.1:27017`
 - Hadoop winutils at `C:\hadoop` with `HADOOP_HOME` set (needed by Spark on Windows)
-- Internet in the browser for the dashboard charts (Chart.js from a CDN)
 
 ## Setup (first time only)
 
@@ -82,10 +81,10 @@ cd C:\kafka
    `IngestJob`, `SimilarityJob`, `AlertsToMongoJob`.
 3. Open `producer/` in IntelliJ and run `producer.KafkaProducerApp` with program arguments `rate limit`,
    e.g. `10 300` (10 submissions per second, 300 in total). No arguments = 3 per second, all 3600.
-4. When the jobs have processed the batches, run `AnalyticsJob`, then `DashboardJob` (both in `streaming/`).
-5. Open `streaming/dashboard/index.html`. Pick a university, course and assignment; click a pair to see both codes.
-6. Live view: run `codeguard.analytics.LiveDashboardServer` (in `streaming/`), then open http://127.0.0.1:8080.
+4. Run `codeguard.analytics.LiveDashboardServer` (in `streaming/`) and open http://127.0.0.1:8080.
    The page asks the server every 2 seconds, so the numbers move while the producer is sending.
+   Pick a university, course and assignment; click a pair to see both codes.
+   (`AnalyticsJob` can be run any time to compute the Spark SQL summaries into the `dashboard_*` collections.)
 
 Details on every job, the MongoDB collections and the test tools: [`streaming/README.md`](streaming/README.md).
 
@@ -110,13 +109,13 @@ streaming/   Spark jobs (Scala, sbt)
     job1_ingest/      Job 1 (IngestJob)
     job2_similarity/  Job 2 (SimilarityJob)
     job3_alerts/      Job 3 (AlertsToMongoJob)
-    analytics/        Spark SQL (AnalyticsJob) and the dashboard (DashboardJob)
+    analytics/        Spark SQL (AnalyticsJob) and the live dashboard server (LiveDashboardServer)
     minhash/          MinHash LSH, exact Jaccard, evaluation, benchmark, saved model
     common/           shared code: Preprocessing, message schema, MongoSink
     tools/            small demos
   models/    saved HashingTF + MinHash LSH model used by Job 2
-  results/   evaluation and benchmark results
-  dashboard/ generated dashboard (index.html)
+  results/   created when the evaluation jobs run (not committed)
+  dashboard/ the live dashboard page (live.html)
 ```
 
 ## Team

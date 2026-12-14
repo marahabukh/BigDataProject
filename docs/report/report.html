@@ -56,9 +56,9 @@ Team: Marah Abukharmah, Noor Mashaqi, Nabeeha Awadeh, Tleen Bsharah. Repository:
 <h3>4.2 Job 1: ingest and windows</h3>
 <p>Job 1 reads <code>code-submissions</code>, parses the JSON with an explicit schema, and saves each micro-batch to the collection <code>submissions</code>. In parallel it runs a stateful aggregation: submissions are grouped into <b>5-minute event-time windows</b> per university and course with a <b>10-minute watermark</b>. For each window it computes the number of submissions, the average number of tokens, and the number of distinct students with <code>approx_count_distinct</code>, which is based on HyperLogLog++ (a second probabilistic structure). Because the output mode is <i>update</i>, a window can be sent again when a late message changes its count, so the result is written with an <b>upsert</b> keyed by (window start, university, course): the newer row replaces the older one in <code>window_stats</code>.</p>
 <h3>4.3 Job 2: live similarity</h3>
-<p>Job 2 uses the saved <code>HashingTF</code> and <code>MinHashLSH</code> models. For every micro-batch it compares the new submissions with each other and with all earlier submissions (kept as a Parquet history), using <code>approxSimilarityJoin</code> with a maximum Jaccard distance of 0.3, i.e. a similarity of at least <b>0.7</b>. A pair becomes an alert only if both submissions have the <b>same university, course and assignment</b> and belong to <b>different students</b> (a student who resubmits is not plagiarism). Each alert is a JSON message with both submission and student ids, the group and the similarity, and is sent to <code>similarity-alerts</code>.</p>
+<p>Job 2 uses the saved <code>HashingTF</code> and <code>MinHashLSH</code> models. For every micro-batch it first splits the new submissions by group (university, course, assignment) and then compares the submissions of each group with each other and with the earlier submissions of the same group (kept as a Parquet history), using <code>approxSimilarityJoin</code> with a maximum Jaccard distance of 0.3, i.e. a similarity of at least <b>0.7</b>. A pair becomes an alert only if the two submissions belong to <b>different students</b> (a student who resubmits is not plagiarism). Each alert is a JSON message with both submission and student ids, the group and the similarity, and is sent to <code>similarity-alerts</code>.</p>
 <h3>4.4 Job 3, analytics and dashboard</h3>
-<p>Job 3 reads the alerts topic and saves them in MongoDB. <code>AnalyticsJob</code> uses Spark SQL and DataFrames over the MongoDB collections: totals, top students by number of alerts (window function for ranking), similarity score distribution, submissions over time, a per-course summary that <b>joins</b> alerts with submissions, and a table of alerts joined with both codes. The results are written to <code>dashboard_*</code> collections. <code>DashboardJob</code> reads them and generates a static page <code>dashboard/index.html</code> (Chart.js) with filters for university, course and assignment, and a view of the two codes side by side. MongoDB Charts could not be used because it requires Atlas, so we generate the page from Scala.</p>
+<p>Job 3 reads the alerts topic and saves them in MongoDB. <code>AnalyticsJob</code> uses Spark SQL and DataFrames over the MongoDB collections: totals, top students by number of alerts (window function for ranking), similarity score distribution, submissions over time, a per-course summary that <b>joins</b> alerts with submissions, and a table of alerts joined with both codes. The results are written to <code>dashboard_*</code> collections. <code>DashboardJob</code> reads them and generates a static page <code>dashboard/index.html</code> (Chart.js) with filters for university, course and assignment, and a view of the two codes side by side. MongoDB Charts could not be used because it requires Atlas, so we generate the page from Scala. For a live view, <code>LiveDashboardServer</code> is a small HTTP server (JDK <code>HttpServer</code>) that reads MongoDB and serves a JSON summary at <code>/api/summary</code>; the page <code>dashboard/live.html</code> asks it every 2 seconds and updates its counters, per-university bars and latest alerts while the producer is still sending.</p>
 
 <h2>5. The probabilistic data structure: MinHash LSH</h2>
 <p><b>Idea.</b> Comparing every pair of N submissions needs N(N-1)/2 exact Jaccard computations. MinHash replaces each shingle set by a short signature in which two sets agree on a position with probability equal to their Jaccard similarity. LSH then puts signatures into buckets using several hash tables, so only submissions that share a bucket in at least one table are compared. The result is approximate: a similar pair can be missed (false negative), and this is the error we measure.</p>
@@ -70,46 +70,46 @@ Team: Marah Abukharmah, Noor Mashaqi, Nabeeha Awadeh, Tleen Bsharah. Repository:
 <tr><td>Similarity threshold</td><td>0.7 (maximum distance 0.3)</td></tr>
 </table>
 <h3>5.1 Error</h3>
-<p>We computed the exact Jaccard similarity of all pairs of the 3600 submissions (<code>ExactJaccard</code>) and kept pairs with similarity at least 0.7: 1058 pairs. Then we ran MinHash LSH with 1, 3, 5, 10 and 20 hash tables and compared its pairs with the exact ones. There were no false positives in any run (all pairs found are real, since the distance is checked after the bucket step).</p>
+<p>Like the streaming job, the evaluation compares only submissions of the same university, course and assignment: 361,082 pairs inside the 18 groups instead of 6,478,200 pairs over all 3600 submissions. We computed the exact Jaccard similarity of these pairs (<code>ExactJaccard</code>) and kept those with similarity at least 0.7: 625 pairs, the same 625 as the alerts of the full run. Then we ran MinHash LSH with 1, 3, 5, 10 and 20 hash tables and compared its pairs with the exact ones. There were no false positives in any run (all pairs found are real, since the distance is checked after the bucket step).</p>
 <table>
 <tr><th>Hash tables</th><th>Pairs found</th><th>False negatives</th><th>Recall</th><th>Time (s)</th></tr>
-<tr><td>1</td><td>965</td><td>93</td><td>91.2%</td><td>4.9</td></tr>
-<tr><td>3</td><td>1053</td><td>5</td><td>99.5%</td><td>5.4</td></tr>
-<tr><td>5</td><td>1058</td><td>0</td><td>100%</td><td>9.0</td></tr>
-<tr><td>10</td><td>1058</td><td>0</td><td>100%</td><td>15.8</td></tr>
-<tr><td>20</td><td>1058</td><td>0</td><td>100%</td><td>32.8</td></tr>
+<tr><td>1</td><td>614</td><td>11</td><td>98.2%</td><td>3.9</td></tr>
+<tr><td>3</td><td>623</td><td>2</td><td>99.7%</td><td>1.8</td></tr>
+<tr><td>5</td><td>625</td><td>0</td><td>100%</td><td>1.8</td></tr>
+<tr><td>10</td><td>625</td><td>0</td><td>100%</td><td>2.3</td></tr>
+<tr><td>20</td><td>625</td><td>0</td><td>100%</td><td>3.6</td></tr>
 </table>
 <figure>
 <svg width="560" height="210" viewBox="0 0 560 210" font-family="Segoe UI, Arial" font-size="11">
 <line x1="60" y1="20" x2="60" y2="165" stroke="#888"/><line x1="60" y1="165" x2="520" y2="165" stroke="#888"/>
 <g fill="#534AB7">
-<rect x="85" y="146.3" width="48" height="18.7"/><rect x="175" y="144.4" width="48" height="20.6"/><rect x="265" y="130.7" width="48" height="34.3"/><rect x="355" y="104.8" width="48" height="60.2"/><rect x="445" y="40" width="48" height="125"/></g>
+<rect x="85" y="40" width="48" height="125"/><rect x="175" y="109" width="48" height="56"/><rect x="265" y="108.7" width="48" height="56.3"/><rect x="355" y="91.7" width="48" height="73.3"/><rect x="445" y="52.1" width="48" height="112.9"/></g>
 <g text-anchor="middle" fill="#222">
 <text x="109" y="182">1</text><text x="199" y="182">3</text><text x="289" y="182">5</text><text x="379" y="182">10</text><text x="469" y="182">20</text>
-<text x="109" y="141">4.9 s</text><text x="199" y="139">5.4 s</text><text x="289" y="125">9.0 s</text><text x="379" y="99">15.8 s</text><text x="469" y="35">32.8 s</text>
+<text x="109" y="35">3.9 s</text><text x="199" y="104">1.8 s</text><text x="289" y="103.7">1.8 s</text><text x="379" y="86.7">2.3 s</text><text x="469" y="47">3.6 s</text>
 <text x="290" y="202">number of hash tables</text></g>
 <text x="12" y="95" transform="rotate(-90 12 95)" text-anchor="middle" fill="#222">time (s)</text>
-<g fill="#0F6E56" text-anchor="middle" font-weight="600"><text x="109" y="158" fill="#fff" font-size="9">91.2%</text><text x="199" y="158" fill="#fff" font-size="9">99.5%</text><text x="289" y="158" fill="#fff" font-size="9">100%</text><text x="379" y="158" fill="#fff" font-size="9">100%</text><text x="469" y="158" fill="#fff" font-size="9">100%</text></g>
+<g fill="#0F6E56" text-anchor="middle" font-weight="600"><text x="109" y="158" fill="#fff" font-size="9">98.2%</text><text x="199" y="158" fill="#fff" font-size="9">99.7%</text><text x="289" y="158" fill="#fff" font-size="9">100%</text><text x="379" y="158" fill="#fff" font-size="9">100%</text><text x="469" y="158" fill="#fff" font-size="9">100%</text></g>
 </svg>
-<figcaption>Figure 2. Time for 1 to 20 hash tables; the white numbers inside the bars are the recall. More tables find more pairs but cost more time. We use 5, the first value with no missed pair.</figcaption></figure>
+<figcaption>Figure 2. Time for 1 to 20 hash tables; the white numbers inside the bars are the recall. More tables find more pairs. We use 5, the first value with no missed pair. The times are one run each and are noisy: the first run (1 table) includes the start-up of the JVM and Spark, which is why it is the slowest, so we do not read a trend from them.</figcaption></figure>
 
 <h3>5.2 MinHash LSH against exact Jaccard: error, time and memory</h3>
 <table>
 <tr><th></th><th>MinHash LSH (5 tables)</th><th>Exact Jaccard</th></tr>
-<tr><td>Pairs found</td><td>1058</td><td>1058</td></tr>
+<tr><td>Pairs found</td><td>625</td><td>625</td></tr>
 <tr><td><b>Error</b> (missed pairs)</td><td><b>0</b></td><td>0 (reference)</td></tr>
-<tr><td><b>Time</b></td><td><b>28.4 s</b></td><td><b>237.2 s</b></td></tr>
-<tr><td><b>Memory</b>: peak JVM heap</td><td><b>567 MB</b></td><td><b>563 MB</b></td></tr>
-<tr><td>Heap after the run</td><td>488 MB</td><td>290 MB</td></tr>
+<tr><td><b>Time</b></td><td><b>5.7 s</b></td><td><b>27.3 s</b></td></tr>
+<tr><td><b>Memory</b>: peak JVM heap</td><td><b>1064 MB</b></td><td><b>853 MB</b></td></tr>
+<tr><td>Heap after the run</td><td>1064 MB</td><td>827 MB</td></tr>
 </table>
 <figure>
 <svg width="560" height="120" viewBox="0 0 560 120" font-family="Segoe UI, Arial" font-size="11">
-<text x="10" y="30" fill="#222">MinHash LSH</text><rect x="95" y="16" width="38" height="18" fill="#534AB7"/><text x="140" y="30" fill="#222">28.4 s</text>
-<text x="10" y="64" fill="#222">Exact Jaccard</text><rect x="95" y="50" width="316" height="18" fill="#993C1D"/><text x="418" y="64" fill="#222">237.2 s</text>
-<text x="95" y="100" fill="#555">MinHash LSH is about 8.3 times faster and finds exactly the same pairs.</text>
+<text x="10" y="30" fill="#222">MinHash LSH</text><rect x="95" y="16" width="66" height="18" fill="#534AB7"/><text x="168" y="30" fill="#222">5.7 s</text>
+<text x="10" y="64" fill="#222">Exact Jaccard</text><rect x="95" y="50" width="316" height="18" fill="#993C1D"/><text x="418" y="64" fill="#222">27.3 s</text>
+<text x="95" y="100" fill="#555">MinHash LSH is about 4.8 times faster and finds exactly the same pairs.</text>
 </svg>
 <figcaption>Figure 3. Running time on the 3600 submissions.</figcaption></figure>
-<p><b>Reading the numbers.</b> MinHash LSH gave the same 1058 pairs as the exact method (error 0) in about one eighth of the time. For <b>memory</b> we measured the JVM heap with <code>MemoryMXBean</code> (garbage collection before the run, then sampling every 50 ms for the peak). The peaks are almost equal (567 MB against 563 MB), so on our data <b>MinHash does not save memory</b>; its gain is time. This is expected: at 3600 submissions the data is small, both methods run inside one local Spark JVM, and the heap is dominated by Spark's own buffers, while the signatures are small. The heap after the run is a single noisy sample (it depends on when garbage collection happens), so we do not draw a conclusion from it. The memory benefit of a signature of a few numbers instead of a full shingle set would show on a much larger collection, which we did not test. The time difference is a single run on one laptop.</p>
+<p><b>Reading the numbers.</b> MinHash LSH gave the same 625 pairs as the exact method (error 0) in about one fifth of the time (4.8 times faster). The gain is smaller than when we first compared every submission with every other one (there the exact method needed 237 s against 28 s, 8.3 times): comparing only inside a group already removes most of the work for the exact method too (361,082 pairs instead of 6,478,200), so there is less left to save. For <b>memory</b> we measured the JVM heap with <code>MemoryMXBean</code> (garbage collection before the run, then sampling every 50 ms for the peak). MinHash LSH used <b>more</b> memory than the exact method (1064 MB against 853 MB), so on our data <b>MinHash does not save memory</b>; its gain is time. At 3600 submissions the data is small, both methods run inside one local Spark JVM, and the heap is dominated by Spark's own buffers and by the hash tables of the model. The heap after the run is a single noisy sample (it depends on when garbage collection happens), so we draw no conclusion from it. The memory benefit of a short signature instead of a full shingle set would show on a much larger collection, which we did not test. All times are single runs on one laptop.</p>
 
 <h2>6. Results</h2>
 <h3>6.1 Detection quality on the full stream</h3>
@@ -140,12 +140,12 @@ Team: Marah Abukharmah, Noor Mashaqi, Nabeeha Awadeh, Tleen Bsharah. Repository:
 
 <h2>7. Challenges and lessons</h2>
 <ul>
-<li><b>False alerts.</b> The first version compared all submissions with each other and had 56.7% precision. Adding university, course and assignment to the data and comparing only inside the same group fixed it (Section 6.1).</li>
+<li><b>False alerts.</b> The first version compared all submissions with each other and had 56.7% precision. Adding university, course and assignment to the data and comparing only inside the same group fixed it (Section 6.1). We first filtered by group after the MinHash join; we then changed Job 2 and the evaluation jobs to split by group before comparing. The alerts are identical (625), but on our small data this was slower (about 178 s against 77 s for the 3600 submissions in one measurement), because every group starts its own Spark jobs. It would pay off with much larger groups.</li>
 <li><b>Late and repeated window results.</b> In update mode a window is emitted again when its count changes. A plain append would create duplicate rows, so we used an upsert keyed by window and group.</li>
 <li><b>Windows and Kafka.</b> On Windows, deleting a Kafka topic fails because Kafka cannot rename the log folder, and the broker stops. We never delete topics; to reset, we stop Kafka and clear the data folder. Spark on Windows also needs <code>winutils</code>.</li>
 <li><b>Saved model and line endings.</b> Git converted line endings of the saved model files and broke their checksums. We fixed it with a <code>.gitattributes</code> rule that stops the conversion for <code>models/</code>.</li>
 <li><b>Restarting.</b> Jobs continue from their checkpoints, so to process a topic again from the start the checkpoint and state folders must be deleted.</li>
-<li><b>Dashboard tool.</b> MongoDB Charts needs Atlas, so we generate a static HTML dashboard from Scala instead.</li>
+<li><b>Dashboard tool.</b> MongoDB Charts needs Atlas, so we generate a static HTML dashboard from Scala, and added a small live server for the running view. The live view polls every 2 seconds; it is not a push (WebSocket) connection.</li>
 <li><b>Team work.</b> Four people worked on one repository. We split the code into one folder per job (<code>job1_ingest</code>, <code>job2_similarity</code>, <code>job3_alerts</code>, <code>analytics</code>, <code>minhash</code>, <code>common</code>, <code>tools</code>) and merged through branches.</li>
 </ul>
 <p><b>Limits.</b> Only 3600 short Python functions; one laptop; the copies are made only by renaming and adding comments; course data is simulated; the memory comparison is a single run on a small dataset.</p>

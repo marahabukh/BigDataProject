@@ -1,12 +1,12 @@
 package codeguard.analytics
 
 import com.mongodb.client.{MongoClients, MongoDatabase}
-import com.mongodb.client.model.{Projections, Sorts}
+import com.mongodb.client.model.{Filters, Projections}
 import com.sun.net.httpserver.{HttpExchange, HttpServer}
 import org.bson.Document
 import org.bson.json.{JsonMode, JsonWriterSettings}
 
-import java.net.InetSocketAddress
+import java.net.{InetSocketAddress, URLDecoder}
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Paths}
 import scala.jdk.CollectionConverters._
@@ -19,6 +19,9 @@ object LiveDashboardServer {
   private def text(d: Document, field: String): String =
     Option(d.get(field)).map(_.toString).orNull
 
+  private def group(d: Document, field: String): String =
+    Option(d.get(field)).map(_.toString).filter(_.nonEmpty).getOrElse("unknown")
+
   private def time(d: Document, field: String): String =
     Option(d.get(field)).map {
       case date: java.util.Date => date.toInstant.toString
@@ -28,54 +31,111 @@ object LiveDashboardServer {
   private def number(d: Document, field: String): Long =
     Option(d.get(field)).collect { case n: Number => n.longValue }.getOrElse(0L)
 
+  private def similarity(d: Document): Double =
+    Option(d.get("similarity")).collect { case n: Number => n.doubleValue }.getOrElse(0.0)
+
   private def all(db: MongoDatabase, collection: String, fields: String*): Seq[Document] =
     db.getCollection(collection).find()
       .projection(Projections.include(fields: _*))
       .into(new java.util.ArrayList[Document]()).asScala.toSeq
 
-  private def summary(db: MongoDatabase): Document = {
-    val totalSubmissions = db.getCollection("submissions")
-      .distinct("submission_id", classOf[String])
-      .into(new java.util.ArrayList[String]()).size()
+  private def groupDoc(key: (String, String, String)): Document =
+    new Document("university_id", key._1).append("course_id", key._2).append("assignment_id", key._3)
 
-    val alerts = all(db, "alerts", "student_id", "matched_student_id", "university_id")
+  private def keyOf(d: Document): (String, String, String) =
+    (group(d, "university_id"), group(d, "course_id"), group(d, "assignment_id"))
 
-    val flaggedStudents = alerts
-      .flatMap(d => Seq(text(d, "student_id"), text(d, "matched_student_id")))
-      .filter(_ != null).toSet.size
+  private def summary(db: MongoDatabase, university: String, course: String, assignment: String): Document = {
+    def chosen(u: String, c: String, a: String): Boolean =
+      (university.isEmpty || u == university) &&
+        (course.isEmpty || c == course) &&
+        (assignment.isEmpty || a == assignment)
 
-    val byUniversity = alerts
-      .groupBy(d => Option(text(d, "university_id")).getOrElse("unknown"))
-      .toList
-      .map { case (university, docs) => new Document("university", university).append("alerts", docs.size) }
-      .sortBy(d => -d.getInteger("alerts").intValue)
+    val groupFields = Seq("university_id", "course_id", "assignment_id")
 
-    val perWindow = all(db, "window_stats", "window_start", "submissions")
-      .groupBy(d => time(d, "window_start"))
-      .toList.sortBy(_._1)
-      .map { case (start, docs) => new Document("window_start", start).append("submissions", docs.map(number(_, "submissions")).sum) }
+    val submissions = all(db, "submissions", "submission_id" +: groupFields: _*)
+      .filter(d => text(d, "submission_id") != null)
+      .groupBy(text(_, "submission_id")).values.map(_.head).toSeq
 
-    val latest = db.getCollection("alerts").find()
-      .sort(Sorts.descending("detected_at")).limit(15)
-      .into(new java.util.ArrayList[Document]()).asScala
-      .map { d =>
-        new Document("submission_id", text(d, "submission_id"))
-          .append("student_id", text(d, "student_id"))
-          .append("matched_student_id", text(d, "matched_student_id"))
-          .append("university_id", text(d, "university_id"))
-          .append("course_id", text(d, "course_id"))
-          .append("assignment_id", text(d, "assignment_id"))
-          .append("similarity", d.get("similarity"))
-          .append("detected_at", time(d, "detected_at"))
+    val allAlerts = all(db, "alerts",
+      Seq("submission_id", "student_id", "matched_submission_id", "matched_student_id", "similarity") ++ groupFields: _*)
+
+    val groupsAll = (submissions.map(keyOf) ++ allAlerts.map(keyOf)).distinct.sorted
+    val subs = submissions.filter(d => { val k = keyOf(d); chosen(k._1, k._2, k._3) })
+    val alerts = allAlerts.filter(d => { val k = keyOf(d); chosen(k._1, k._2, k._3) })
+
+    val flagged = alerts.flatMap(d => Seq(text(d, "student_id"), text(d, "matched_student_id")))
+      .filter(_ != null)
+
+    val subsPerGroup = subs.groupBy(keyOf).map { case (k, v) => k -> v.size }
+    val alertsPerGroup = alerts.groupBy(keyOf)
+
+    val groupRows = (subsPerGroup.keySet ++ alertsPerGroup.keySet).toList.sorted.map { k =>
+      val n = subsPerGroup.getOrElse(k, 0)
+      val a = alertsPerGroup.getOrElse(k, Seq.empty)
+      val students = a.flatMap(d => Seq(text(d, "student_id"), text(d, "matched_student_id"))).filter(_ != null).toSet
+      val average: java.lang.Double =
+        if (a.isEmpty) null else java.lang.Double.valueOf(math.round(a.map(similarity).sum / a.size * 1000) / 1000.0)
+      groupDoc(k)
+        .append("submissions", n)
+        .append("alerts", a.size)
+        .append("flagged_students", students.size)
+        .append("avg_similarity", average)
+        .append("alerts_per_100", if (n == 0) 0.0 else math.round(a.size * 10000.0 / n) / 100.0)
+    }.sortBy(d => -d.getDouble("alerts_per_100").doubleValue)
+
+    val perWindow = all(db, "window_stats", "window_start", "university_id", "course_id", "submissions")
+      .filter(d => chosen(group(d, "university_id"), group(d, "course_id"), ""))
+      .groupBy(d => time(d, "window_start")).toList.filter(_._1 != null).sortBy(_._1)
+      .map { case (start, docs) =>
+        new Document("window_start", start).append("submissions", docs.map(number(_, "submissions")).sum)
       }
 
-    new Document("total_submissions", totalSubmissions)
+    val topStudents = flagged.groupBy(identity).toList
+      .map { case (s, v) => (s, v.size) }
+      .sortBy { case (s, n) => (-n, s) }.take(10)
+      .map { case (s, n) => new Document("student_id", s).append("alert_count", n) }
+
+    val distribution = List(
+      alerts.count(d => similarity(d) < 0.8),
+      alerts.count(d => similarity(d) >= 0.8 && similarity(d) < 0.9),
+      alerts.count(d => similarity(d) >= 0.9))
+
+    val topPairs = alerts.sortBy(d => (-similarity(d), text(d, "submission_id"))).take(20).map { d =>
+      groupDoc(keyOf(d))
+        .append("submission_id", text(d, "submission_id"))
+        .append("student_id", text(d, "student_id"))
+        .append("matched_submission_id", text(d, "matched_submission_id"))
+        .append("matched_student_id", text(d, "matched_student_id"))
+        .append("similarity", similarity(d))
+    }
+
+    new Document("groups_all", groupsAll.map(groupDoc).asJava)
+      .append("total_submissions", subs.size)
       .append("total_alerts", alerts.size)
-      .append("flagged_students", flaggedStudents)
-      .append("by_university", byUniversity.asJava)
+      .append("flagged_students", flagged.toSet.size)
+      .append("alerts_per_100", if (subs.isEmpty) 0.0 else math.round(alerts.size * 1000.0 / subs.size) / 10.0)
+      .append("groups", groupRows.asJava)
       .append("per_window", perWindow.asJava)
-      .append("latest_alerts", latest.asJava)
+      .append("top_students", topStudents.asJava)
+      .append("distribution", distribution.asJava)
+      .append("top_pairs", topPairs.asJava)
   }
+
+  private def oneSubmission(db: MongoDatabase, id: String): Document = {
+    val found = db.getCollection("submissions").find(Filters.eq("submission_id", id)).first()
+    if (found == null) new Document("submission_id", id).append("code", null)
+    else new Document("submission_id", id)
+      .append("student_id", text(found, "student_id"))
+      .append("submitted_at", time(found, "event_time"))
+      .append("code", text(found, "code"))
+  }
+
+  private def params(ex: HttpExchange): Map[String, String] =
+    Option(ex.getRequestURI.getRawQuery).filter(_.nonEmpty).map(_.split("&").toList.map { kv =>
+      val parts = kv.split("=", 2)
+      URLDecoder.decode(parts(0), "UTF-8") -> (if (parts.length > 1) URLDecoder.decode(parts(1), "UTF-8") else "")
+    }.toMap).getOrElse(Map.empty)
 
   private def respond(ex: HttpExchange, contentType: String)(body: => String): Unit = {
     try {
@@ -101,8 +161,20 @@ object LiveDashboardServer {
 
     val server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0)
 
-    server.createContext("/api/summary", (ex: HttpExchange) =>
-      respond(ex, "application/json")(summary(db).toJson(jsonSettings)))
+    server.createContext("/api/summary", (ex: HttpExchange) => {
+      val p = params(ex)
+      respond(ex, "application/json")(
+        summary(db, p.getOrElse("university", ""), p.getOrElse("course", ""), p.getOrElse("assignment", ""))
+          .toJson(jsonSettings))
+    })
+
+    server.createContext("/api/pair", (ex: HttpExchange) => {
+      val p = params(ex)
+      respond(ex, "application/json")(
+        new Document("left", oneSubmission(db, p.getOrElse("id", "")))
+          .append("right", oneSubmission(db, p.getOrElse("matched", "")))
+          .toJson(jsonSettings))
+    })
 
     server.createContext("/", (ex: HttpExchange) => {
       val path = ex.getRequestURI.getPath
