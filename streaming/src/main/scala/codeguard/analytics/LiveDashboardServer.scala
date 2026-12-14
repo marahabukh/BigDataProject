@@ -45,7 +45,8 @@ object LiveDashboardServer {
   private def keyOf(d: Document): (String, String, String) =
     (group(d, "university_id"), group(d, "course_id"), group(d, "assignment_id"))
 
-  private def summary(db: MongoDatabase, university: String, course: String, assignment: String): Document = {
+  private def summary(db: MongoDatabase, university: String, course: String, assignment: String,
+                      minSimilarity: Double, maxSimilarity: Double): Document = {
     def chosen(u: String, c: String, a: String): Boolean =
       (university.isEmpty || u == university) &&
         (course.isEmpty || c == course) &&
@@ -62,7 +63,11 @@ object LiveDashboardServer {
 
     val groupsAll = (submissions.map(keyOf) ++ allAlerts.map(keyOf)).distinct.sorted
     val subs = submissions.filter(d => { val k = keyOf(d); chosen(k._1, k._2, k._3) })
-    val alerts = allAlerts.filter(d => { val k = keyOf(d); chosen(k._1, k._2, k._3) })
+    val alertsInGroup = allAlerts.filter(d => { val k = keyOf(d); chosen(k._1, k._2, k._3) })
+    val alerts = alertsInGroup.filter { d =>
+      val s = similarity(d)
+      s >= minSimilarity && (s < maxSimilarity || maxSimilarity >= 1.0)
+    }
 
     val flagged = alerts.flatMap(d => Seq(text(d, "student_id"), text(d, "matched_student_id")))
       .filter(_ != null)
@@ -93,15 +98,15 @@ object LiveDashboardServer {
 
     val topStudents = flagged.groupBy(identity).toList
       .map { case (s, v) => (s, v.size) }
-      .sortBy { case (s, n) => (-n, s) }.take(10)
+      .sortBy { case (s, n) => (-n, s) }
       .map { case (s, n) => new Document("student_id", s).append("alert_count", n) }
 
     val distribution = List(
-      alerts.count(d => similarity(d) < 0.8),
-      alerts.count(d => similarity(d) >= 0.8 && similarity(d) < 0.9),
-      alerts.count(d => similarity(d) >= 0.9))
+      alertsInGroup.count(d => similarity(d) < 0.8),
+      alertsInGroup.count(d => similarity(d) >= 0.8 && similarity(d) < 0.9),
+      alertsInGroup.count(d => similarity(d) >= 0.9))
 
-    val topPairs = alerts.sortBy(d => (-similarity(d), text(d, "submission_id"))).take(20).map { d =>
+    val pairs = alerts.sortBy(d => (-similarity(d), text(d, "submission_id"))).map { d =>
       groupDoc(keyOf(d))
         .append("submission_id", text(d, "submission_id"))
         .append("student_id", text(d, "student_id"))
@@ -117,9 +122,9 @@ object LiveDashboardServer {
       .append("alerts_per_100", if (subs.isEmpty) 0.0 else math.round(alerts.size * 1000.0 / subs.size) / 10.0)
       .append("groups", groupRows.asJava)
       .append("per_window", perWindow.asJava)
-      .append("top_students", topStudents.asJava)
+      .append("students", topStudents.asJava)
       .append("distribution", distribution.asJava)
-      .append("top_pairs", topPairs.asJava)
+      .append("pairs", pairs.asJava)
   }
 
   private def oneSubmission(db: MongoDatabase, id: String): Document = {
@@ -164,7 +169,9 @@ object LiveDashboardServer {
     server.createContext("/api/summary", (ex: HttpExchange) => {
       val p = params(ex)
       respond(ex, "application/json")(
-        summary(db, p.getOrElse("university", ""), p.getOrElse("course", ""), p.getOrElse("assignment", ""))
+        summary(db, p.getOrElse("university", ""), p.getOrElse("course", ""), p.getOrElse("assignment", ""),
+          p.get("min").flatMap(_.toDoubleOption).getOrElse(0.0),
+          p.get("max").flatMap(_.toDoubleOption).getOrElse(1.0))
           .toJson(jsonSettings))
     })
 

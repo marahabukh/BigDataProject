@@ -43,6 +43,9 @@
   pre { margin: 0; padding: 14px; background: #0f1b2d; color: #e6edf6; border-radius: 8px; overflow: auto; max-height: 420px; font-size: .85rem; }
   .muted { color: #6b7d93; font-size: .9rem; margin: 0 0 10px; }
   .empty { color: #6b7d93; padding: 6px 0; }
+  .scroll { max-height: 360px; overflow-y: auto; }
+  .scroll.tall { max-height: 520px; }
+  thead th { position: sticky; top: 0; }
 </style>
 </head>
 <body>
@@ -55,6 +58,14 @@
     <label>University <select id="f-university"></select></label>
     <label>Course <select id="f-course"></select></label>
     <label>Assignment <select id="f-assignment"></select></label>
+    <label>Similarity
+      <select id="f-similarity">
+        <option value="0,1">All (70% and above)</option>
+        <option value="0.7,0.8">70% - 80%</option>
+        <option value="0.8,0.9">80% - 90%</option>
+        <option value="0.9,1">90% - 100%</option>
+      </select>
+    </label>
   </section>
 
   <section class="cards" aria-label="Summary">
@@ -66,7 +77,7 @@
 
   <section class="charts" aria-label="Charts">
     <div class="panel wide"><h2>Submissions per five-minute window</h2><div id="windows"></div></div>
-    <div class="panel"><h2>Top 10 students by alert count</h2><div id="students"></div></div>
+    <div class="panel"><h2 id="students-title">Students by alert count</h2><div id="students" class="scroll"></div></div>
     <div class="panel"><h2>Similarity score distribution</h2><div id="distribution"></div></div>
   </section>
 
@@ -80,9 +91,9 @@
   </section>
 
   <section class="panel">
-    <h2>Top 20 most similar pairs</h2>
-    <p class="muted">Click a row to see both codes side by side.</p>
-    <div class="table-wrap"><table>
+    <h2 id="pairs-title">Similar pairs</h2>
+    <p class="muted">All alerts of the selection, most similar first. Click a row to see both codes side by side.</p>
+    <div class="table-wrap scroll tall"><table>
       <thead><tr><th>Course</th><th>Assignment</th><th>Submission</th><th>Student</th><th>Matched submission</th><th>Matched student</th><th>Similarity</th></tr></thead>
       <tbody id="t-pairs"></tbody>
     </table></div>
@@ -165,7 +176,11 @@
     bars(el("windows"), s.per_window,
       r => new Date(r.window_start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       r => r.submissions, false);
-    bars(el("students"), s.top_students, r => r.student_id, r => r.alert_count, false);
+    el("students-title").textContent = "Students by alert count (" + s.students.length + ")";
+    el("pairs-title").textContent = "Similar pairs (" + s.pairs.length + ")";
+    const studentsBox = el("students"), pairsBox = document.querySelector(".table-wrap.scroll");
+    const studentsTop = studentsBox.scrollTop, pairsTop = pairsBox.scrollTop;
+    bars(studentsBox, s.students, r => r.student_id, r => r.alert_count, false);
     const ranges = ["0.7 - 0.8", "0.8 - 0.9", "0.9 - 1.0"];
     bars(el("distribution"), s.distribution.map((n, i) => ({ range: ranges[i], n })), r => r.range, r => r.n, true);
 
@@ -181,8 +196,8 @@
 
     const pairBody = el("t-pairs");
     pairBody.replaceChildren();
-    if (!s.top_pairs.length) emptyRow(pairBody, 7, "No similarity pairs for this selection.");
-    s.top_pairs.forEach(p => {
+    if (!s.pairs.length) emptyRow(pairBody, 7, "No similarity pairs for this selection.");
+    s.pairs.forEach(p => {
       const tr = document.createElement("tr");
       tr.className = "pair" + (selectedPair === pairKey(p) ? " selected" : "");
       [p.course_id, p.assignment_id, p.submission_id, p.student_id, p.matched_submission_id, p.matched_student_id,
@@ -190,6 +205,8 @@
       tr.onclick = () => showPair(p);
       pairBody.appendChild(tr);
     });
+    studentsBox.scrollTop = studentsTop;
+    pairsBox.scrollTop = pairsTop;
   }
 
   async function showPair(p) {
@@ -214,6 +231,9 @@
     if (fUni.value && fUni.value !== ALL) params.set("university", fUni.value);
     if (fCourse.value && fCourse.value !== ALL) params.set("course", fCourse.value);
     if (fHw.value && fHw.value !== ALL) params.set("assignment", fHw.value);
+    const range = el("f-similarity").value.split(",");
+    params.set("min", range[0]);
+    params.set("max", range[1]);
     return params.toString();
   }
 
@@ -242,6 +262,7 @@
   fUni.onchange = () => { refreshFilters(); changed(); };
   fCourse.onchange = () => { refreshFilters(); changed(); };
   fHw.onchange = changed;
+  el("f-similarity").onchange = changed;
 
   refreshFilters();
   tick();
