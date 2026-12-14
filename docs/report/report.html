@@ -45,7 +45,7 @@ Team: Marah Abukharmah, Noor Mashaqi, Nabeeha Awadeh, Tleen Bsharah. Repository:
 <tr><td>Job 2 <code>SimilarityJob</code></td><td>Live MinHash LSH similarity inside the same course and assignment, sends alerts to Kafka</td><td>Marah, Nabeeha</td></tr>
 <tr><td>Job 3 <code>AlertsToMongoJob</code></td><td>Reads <code>similarity-alerts</code> and saves the alerts to MongoDB</td><td>Tleen</td></tr>
 <tr><td>MongoDB</td><td>Database <code>codeguard</code>: <code>submissions</code>, <code>window_stats</code>, <code>alerts</code>, <code>dashboard_*</code></td><td>Tleen</td></tr>
-<tr><td><code>AnalyticsJob</code>, <code>DashboardJob</code></td><td>Spark SQL over MongoDB, then a generated HTML dashboard</td><td>Tleen</td></tr>
+<tr><td><code>AnalyticsJob</code>, <code>LiveDashboardServer</code></td><td>Spark SQL over MongoDB; live dashboard (small HTTP server and one HTML page)</td><td>Tleen</td></tr>
 <tr><td>MinHash batch evaluation</td><td>MinHash LSH against exact Jaccard: error, time and memory; saves the model used by Job 2</td><td>Nabeeha</td></tr>
 </table>
 <p>Kafka separates the producer from Spark: if Spark is slow or stops, the messages wait in the topic and are read later. The three jobs are separate applications, so each runs at its own speed and a failure in one does not stop the others. Each job stores its progress in a checkpoint folder and can continue after a restart.</p>
@@ -57,8 +57,8 @@ Team: Marah Abukharmah, Noor Mashaqi, Nabeeha Awadeh, Tleen Bsharah. Repository:
 <p>Job 1 reads <code>code-submissions</code>, parses the JSON with an explicit schema, and saves each micro-batch to the collection <code>submissions</code>. In parallel it runs a stateful aggregation: submissions are grouped into <b>5-minute event-time windows</b> per university and course with a <b>10-minute watermark</b>. For each window it computes the number of submissions, the average number of tokens, and the number of distinct students with <code>approx_count_distinct</code>, which is based on HyperLogLog++ (a second probabilistic structure). Because the output mode is <i>update</i>, a window can be sent again when a late message changes its count, so the result is written with an <b>upsert</b> keyed by (window start, university, course): the newer row replaces the older one in <code>window_stats</code>.</p>
 <h3>4.3 Job 2: live similarity</h3>
 <p>Job 2 uses the saved <code>HashingTF</code> and <code>MinHashLSH</code> models. For every micro-batch it first splits the new submissions by group (university, course, assignment) and then compares the submissions of each group with each other and with the earlier submissions of the same group (kept as a Parquet history), using <code>approxSimilarityJoin</code> with a maximum Jaccard distance of 0.3, i.e. a similarity of at least <b>0.7</b>. A pair becomes an alert only if the two submissions belong to <b>different students</b> (a student who resubmits is not plagiarism). Each alert is a JSON message with both submission and student ids, the group and the similarity, and is sent to <code>similarity-alerts</code>.</p>
-<h3>4.4 Job 3, analytics and dashboard</h3>
-<p>Job 3 reads the alerts topic and saves them in MongoDB. <code>AnalyticsJob</code> uses Spark SQL and DataFrames over the MongoDB collections: totals, top students by number of alerts (window function for ranking), similarity score distribution, submissions over time, a per-course summary that <b>joins</b> alerts with submissions, and a table of alerts joined with both codes. The results are written to <code>dashboard_*</code> collections. <code>DashboardJob</code> reads them and generates a static page <code>dashboard/index.html</code> (Chart.js) with filters for university, course and assignment, and a view of the two codes side by side. MongoDB Charts could not be used because it requires Atlas, so we generate the page from Scala. For a live view, <code>LiveDashboardServer</code> is a small HTTP server (JDK <code>HttpServer</code>) that reads MongoDB and serves a JSON summary at <code>/api/summary</code>; the page <code>dashboard/live.html</code> asks it every 2 seconds and updates its counters, per-university bars and latest alerts while the producer is still sending.</p>
+<h3>4.4 Job 3, analytics and live dashboard</h3>
+<p>Job 3 reads the alerts topic and saves the alerts in MongoDB, so <code>submissions</code>, <code>window_stats</code> and <code>alerts</code> are the three collections of the system. <code>AnalyticsJob</code> uses Spark SQL and DataFrames over them: totals, top students (window function for ranking), similarity distribution, submissions over time, a per-course summary that <b>joins</b> alerts with submissions, and a table of alerts joined with both codes; the results go to <code>dashboard_*</code> collections. The dashboard itself is <b>live</b>. A browser cannot talk to MongoDB, so <code>LiveDashboardServer</code> sits between them: a small HTTP server (JDK <code>HttpServer</code>) that reads MongoDB and answers the page through two endpoints, <code>/api/summary</code> (all numbers, tables and charts, filtered by university, course and assignment) and <code>/api/pair</code> (the codes of two submissions, requested when a row is clicked). The page <code>dashboard/live.html</code> asks <code>/api/summary</code> every 2 seconds and redraws, so the numbers move while the producer is still sending. This is polling, not a push connection. MongoDB Charts could not be used because it requires Atlas.</p>
 
 <h2>5. The probabilistic data structure: MinHash LSH</h2>
 <p><b>Idea.</b> Comparing every pair of N submissions needs N(N-1)/2 exact Jaccard computations. MinHash replaces each shingle set by a short signature in which two sets agree on a position with probability equal to their Jaccard similarity. LSH then puts signatures into buckets using several hash tables, so only submissions that share a bucket in at least one table are compared. The result is approximate: a similar pair can be missed (false negative), and this is the error we measure.</p>
@@ -131,11 +131,8 @@ Team: Marah Abukharmah, Noor Mashaqi, Nabeeha Awadeh, Tleen Bsharah. Repository:
 
 <h3>6.2 Dashboard</h3>
 <figure>
-<div class="crop" style="width:640px;height:195px;background-size:640px 738px;background-position:0 -18px;"></div>
-<figcaption>Figure 5. Dashboard summary after the full run: 3600 submissions, 625 alerts, 199 flagged students, 17.4 alerts per 100 submissions, with filters for university, course and assignment.</figcaption></figure>
-<figure>
-<div class="crop" style="width:640px;height:150px;background-size:640px 738px;background-position:0 -527px;"></div>
-<figcaption>Figure 6. Top 10 students by number of alerts, and the distribution of similarity scores (most alerts are 0.9 to 1.0).</figcaption></figure>
+<img src="live_dashboard.png" style="width:560px;display:block;margin:0 auto;border:1px solid #ccc;">
+<figcaption>Figure 5. The live dashboard after the full run: 3600 submissions, 625 alerts, 199 flagged students, 17.4 alerts per 100 submissions, with filters for university, course and assignment, submissions per window, top students and the similarity distribution.</figcaption></figure>
 <p>Choosing a university, course and assignment filters every number and chart. Clicking a pair opens both codes side by side, so the teacher can check the match. The most-affected group in the test run (najah, CS101, hw3) had about 25 alerts per 100 submissions; because the groups are simulated this only shows that the filters work, not a real finding.</p>
 
 <h2>7. Challenges and lessons</h2>
@@ -145,13 +142,13 @@ Team: Marah Abukharmah, Noor Mashaqi, Nabeeha Awadeh, Tleen Bsharah. Repository:
 <li><b>Windows and Kafka.</b> On Windows, deleting a Kafka topic fails because Kafka cannot rename the log folder, and the broker stops. We never delete topics; to reset, we stop Kafka and clear the data folder. Spark on Windows also needs <code>winutils</code>.</li>
 <li><b>Saved model and line endings.</b> Git converted line endings of the saved model files and broke their checksums. We fixed it with a <code>.gitattributes</code> rule that stops the conversion for <code>models/</code>.</li>
 <li><b>Restarting.</b> Jobs continue from their checkpoints, so to process a topic again from the start the checkpoint and state folders must be deleted.</li>
-<li><b>Dashboard tool.</b> MongoDB Charts needs Atlas, so we generate a static HTML dashboard from Scala, and added a small live server for the running view. The live view polls every 2 seconds; it is not a push (WebSocket) connection.</li>
+<li><b>Dashboard tool.</b> MongoDB Charts needs Atlas, so we wrote our own page. A small server between MongoDB and the page lets it update live; it polls every 2 seconds and is not a push (WebSocket) connection.</li>
 <li><b>Team work.</b> Four people worked on one repository. We split the code into one folder per job (<code>job1_ingest</code>, <code>job2_similarity</code>, <code>job3_alerts</code>, <code>analytics</code>, <code>minhash</code>, <code>common</code>, <code>tools</code>) and merged through branches.</li>
 </ul>
 <p><b>Limits.</b> Only 3600 short Python functions; one laptop; the copies are made only by renaming and adding comments; course data is simulated; the memory comparison is a single run on a small dataset.</p>
 
 <h2>8. How to run</h2>
-<p>The README in the repository lists the exact steps: start Kafka, run <code>IngestJob</code>, <code>SimilarityJob</code> and <code>AlertsToMongoJob</code> in <code>streaming/</code>, run <code>KafkaProducerApp</code> in <code>producer/</code> with arguments <code>rate limit</code> (for example <code>20 600</code>), then run <code>AnalyticsJob</code> and <code>DashboardJob</code> and open <code>streaming/dashboard/index.html</code>. A data sample (<code>submissions.jsonl</code>, <code>ground_truth.csv</code>) is in <code>producer/data/</code>.</p>
+<p>The README in the repository lists the exact steps: start Kafka, run <code>IngestJob</code>, <code>SimilarityJob</code> and <code>AlertsToMongoJob</code> in <code>streaming/</code>, run <code>KafkaProducerApp</code> in <code>producer/</code> with arguments <code>rate limit</code> (for example <code>20 600</code>), then run <code>LiveDashboardServer</code> in <code>streaming/</code> and open http://127.0.0.1:8080. A data sample (<code>submissions.jsonl</code>, <code>ground_truth.csv</code>) is in <code>producer/data/</code>.</p>
 
 <h2>9. Contribution statement</h2>
 <table>
@@ -169,6 +166,6 @@ Team: Marah Abukharmah, Noor Mashaqi, Nabeeha Awadeh, Tleen Bsharah. Repository:
 <li>Broder, A. Z. (1997). On the resemblance and containment of documents. Compression and Complexity of Sequences.</li>
 <li>Indyk, P., Motwani, R. (1998). Approximate nearest neighbors: towards removing the curse of dimensionality. STOC.</li>
 <li>Flajolet, P., Fusy, E., Gandouet, O., Meunier, F. (2007). HyperLogLog: the analysis of a near-optimal cardinality estimation algorithm.</li>
-<li>Apache Spark 4.2 (Structured Streaming, MLlib MinHashLSH), Apache Kafka 4.1, MongoDB Spark Connector 11.2.0, Chart.js.</li>
+<li>Apache Spark 4.2 (Structured Streaming, MLlib MinHashLSH), Apache Kafka 4.1, MongoDB Spark Connector 11.2.0.</li>
 </ul>
 </body></html>
