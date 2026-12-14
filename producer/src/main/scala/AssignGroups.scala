@@ -21,7 +21,6 @@ object AssignGroups {
       .map(line => mapper.readTree(line).asInstanceOf[ObjectNode]).toVector
     finally src.close()
 
-    // copy submission_id -> original submission_id
     val gt = Source.fromFile("data/ground_truth.csv", "UTF-8")
     val originalOf = try gt.getLines().drop(1).map(_.split(","))
       .map(cols => cols(0) -> cols(1)).toMap
@@ -30,10 +29,8 @@ object AssignGroups {
     def pick[T](v: Vector[T]): T = v(rnd.nextInt(v.size))
     def randomStudent(uni: Int): Int = pick(StudentsPerUniversity(uni).toVector)
 
-    // (university index, course, assignment, student number) for every submission
     case class Group(uni: Int, course: String, assignment: String, student: Int)
 
-    // 1) originals: random university, course and assignment
     val originals: Map[String, Group] = events
       .map(_.get("submission_id").asText())
       .filterNot(originalOf.contains)
@@ -42,7 +39,6 @@ object AssignGroups {
         id -> Group(uni, pick(Courses), pick(Assignments), randomStudent(uni))
       }.toMap
 
-    // 2) copies: same group as their original, another student from the same university
     val copies: Map[String, Group] = originalOf.map { case (copyId, origId) =>
       val o = originals(origId)
       var s = randomStudent(o.uni)
