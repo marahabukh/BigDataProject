@@ -84,6 +84,8 @@ cd C:\kafka
    e.g. `10 300` (10 submissions per second, 300 in total). No arguments = 3 per second, all 3600.
 4. When the jobs have processed the batches, run `AnalyticsJob`, then `DashboardJob` (both in `streaming/`).
 5. Open `streaming/dashboard/index.html`. Pick a university, course and assignment; click a pair to see both codes.
+6. Live view: run `codeguard.analytics.LiveDashboardServer` (in `streaming/`), then open http://127.0.0.1:8080.
+   The page asks the server every 2 seconds, so the numbers move while the producer is sending.
 
 Details on every job, the MongoDB collections and the test tools: [`streaming/README.md`](streaming/README.md).
 

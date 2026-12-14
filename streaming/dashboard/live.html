@@ -1,0 +1,137 @@
+o<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CodeGuard live dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --bg:#f8fafc; --card:#ffffff; --accent:#2563eb; --alert:#dc2626; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; justify-content:space-between; align-items:center; padding:18px 28px; background:var(--card); border-bottom:1px solid var(--line); }
+  h1 { margin:0; font-size:22px; }
+  .status { font-size:14px; color:var(--muted); display:flex; align-items:center; gap:8px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:#9ca3af; }
+  .dot.on { background:#16a34a; animation: pulse 1.4s infinite; }
+  .dot.off { background:var(--alert); }
+  @keyframes pulse { 0% { opacity:1 } 50% { opacity:.35 } 100% { opacity:1 } }
+  main { max-width:1180px; margin:0 auto; padding:24px 28px 48px; }
+  .cards { display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; margin-bottom:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px 20px; }
+  .card .label { color:var(--muted); font-size:13px; text-transform:uppercase; letter-spacing:.04em; }
+  .card .value { font-size:38px; font-weight:700; margin-top:6px; }
+  .card .value.alert { color:var(--alert); }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:20px; }
+  h2 { margin:0 0 14px; font-size:16px; }
+  .bar { display:flex; align-items:center; gap:10px; margin:8px 0; font-size:14px; }
+  .bar .name { width:90px; color:var(--muted); }
+  .bar .track { flex:1; background:#eef2f7; border-radius:6px; height:20px; }
+  .bar .fill { height:100%; border-radius:6px; background:var(--accent); transition:width .5s; min-width:2px; }
+  .bar .fill.red { background:var(--alert); }
+  .bar .num { width:60px; text-align:right; font-variant-numeric:tabular-nums; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; }
+  .sim { font-weight:700; color:var(--alert); }
+  .empty { color:var(--muted); padding:12px 0; }
+  footer { color:var(--muted); font-size:13px; margin-top:14px; }
+  @media (max-width:800px) { .cards, .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>CodeGuard live dashboard</h1>
+  <div class="status"><span id="dot" class="dot"></span><span id="status">connecting...</span></div>
+</header>
+<main>
+  <section class="cards">
+    <div class="card"><div class="label">Submissions</div><div class="value" id="submissions">0</div></div>
+    <div class="card"><div class="label">Similarity alerts</div><div class="value alert" id="alerts">0</div></div>
+    <div class="card"><div class="label">Flagged students</div><div class="value" id="flagged">0</div></div>
+  </section>
+
+  <section class="grid">
+    <div class="card"><h2>Alerts per university</h2><div id="byUniversity"><div class="empty">No alerts yet</div></div></div>
+    <div class="card"><h2>Submissions per 5-minute window</h2><div id="perWindow"><div class="empty">No windows yet</div></div></div>
+  </section>
+
+  <section class="card">
+    <h2>Latest alerts</h2>
+    <table>
+      <thead><tr><th>Detected</th><th>University</th><th>Course</th><th>Assignment</th><th>Suspected student</th><th>Matched student</th><th>Similarity</th></tr></thead>
+      <tbody id="latest"><tr><td colspan="7" class="empty">No alerts yet</td></tr></tbody>
+    </table>
+  </section>
+  <footer>The page asks the server for fresh numbers every 2 seconds. An alert is a suspicion, the instructor decides.</footer>
+</main>
+<script>
+  const el = id => document.getElementById(id);
+
+  function bars(container, rows, label, value, red) {
+    container.replaceChildren();
+    if (!rows.length) { const d = document.createElement("div"); d.className = "empty"; d.textContent = "Nothing yet"; container.appendChild(d); return; }
+    const max = Math.max(...rows.map(value), 1);
+    rows.forEach(r => {
+      const row = document.createElement("div"); row.className = "bar";
+      const name = document.createElement("span"); name.className = "name"; name.textContent = label(r);
+      const track = document.createElement("div"); track.className = "track";
+      const fill = document.createElement("div"); fill.className = "fill" + (red ? " red" : "");
+      fill.style.width = (100 * value(r) / max) + "%";
+      track.appendChild(fill);
+      const num = document.createElement("span"); num.className = "num"; num.textContent = value(r).toLocaleString();
+      row.append(name, track, num);
+      container.appendChild(row);
+    });
+  }
+
+  function render(s) {
+    el("submissions").textContent = s.total_submissions.toLocaleString();
+    el("alerts").textContent = s.total_alerts.toLocaleString();
+    el("flagged").textContent = s.flagged_students.toLocaleString();
+
+    bars(el("byUniversity"), s.by_university, r => r.university, r => r.alerts, true);
+    bars(el("perWindow"), s.per_window,
+      r => new Date(r.window_start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      r => r.submissions, false);
+
+    const body = el("latest");
+    body.replaceChildren();
+    if (!s.latest_alerts.length) {
+      const tr = document.createElement("tr"); const td = document.createElement("td");
+      td.colSpan = 7; td.className = "empty"; td.textContent = "No alerts yet"; tr.appendChild(td); body.appendChild(tr);
+      return;
+    }
+    s.latest_alerts.forEach(a => {
+      const tr = document.createElement("tr");
+      const cells = [
+        a.detected_at ? new Date(a.detected_at).toLocaleTimeString() : "",
+        a.university_id, a.course_id, a.assignment_id, a.student_id, a.matched_student_id,
+        (a.similarity * 100).toFixed(1) + "%"
+      ];
+      cells.forEach((c, i) => {
+        const td = document.createElement("td"); td.textContent = c;
+        if (i === 6) td.className = "sim";
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+  }
+
+  async function tick() {
+    try {
+      const response = await fetch("/api/summary", { cache: "no-store" });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      render(await response.json());
+      el("dot").className = "dot on";
+      el("status").textContent = "live, updated " + new Date().toLocaleTimeString();
+    } catch (e) {
+      el("dot").className = "dot off";
+      el("status").textContent = "server not reachable";
+    }
+  }
+
+  tick();
+  setInterval(tick, 2000);
+</script>
+</body>
+</html>
