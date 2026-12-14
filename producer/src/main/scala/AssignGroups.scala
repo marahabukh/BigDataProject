@@ -4,13 +4,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import scala.io.Source
 import scala.util.Random
 
-// Step 2 of the data preparation (run after PrepareData).
-// The public dataset has no university, course or assignment, so we simulate them:
-//   - every student belongs to one university
-//   - every original submission gets a random course and assignment at its university
-//   - every modified copy gets the SAME university, course and assignment as its original,
-//     and a different student from that university (that is how copying happens in real life)
-// ground_truth.csv is not changed. The result overwrites data/submissions.jsonl.
 object AssignGroups {
   val Universities = Vector("najah", "birzeit", "hebron")
   val Courses      = Vector("CS101", "CS201")
@@ -28,7 +21,6 @@ object AssignGroups {
       .map(line => mapper.readTree(line).asInstanceOf[ObjectNode]).toVector
     finally src.close()
 
-    // copy submission_id -> original submission_id
     val gt = Source.fromFile("data/ground_truth.csv", "UTF-8")
     val originalOf = try gt.getLines().drop(1).map(_.split(","))
       .map(cols => cols(0) -> cols(1)).toMap
@@ -37,10 +29,8 @@ object AssignGroups {
     def pick[T](v: Vector[T]): T = v(rnd.nextInt(v.size))
     def randomStudent(uni: Int): Int = pick(StudentsPerUniversity(uni).toVector)
 
-    // (university index, course, assignment, student number) for every submission
     case class Group(uni: Int, course: String, assignment: String, student: Int)
 
-    // 1) originals: random university, course and assignment
     val originals: Map[String, Group] = events
       .map(_.get("submission_id").asText())
       .filterNot(originalOf.contains)
@@ -49,7 +39,6 @@ object AssignGroups {
         id -> Group(uni, pick(Courses), pick(Assignments), randomStudent(uni))
       }.toMap
 
-    // 2) copies: same group as their original, another student from the same university
     val copies: Map[String, Group] = originalOf.map { case (copyId, origId) =>
       val o = originals(origId)
       var s = randomStudent(o.uni)

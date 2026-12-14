@@ -10,8 +10,7 @@ import scala.io.Source
 object KafkaProducerApp {
 
   def main(args: Array[String]): Unit = {
-    // runMain producer.KafkaProducerApp [rate] [limit] [topic]
-    val rate  = if (args.length > 0) args(0).toDouble else 3.0
+    val rate  = if (args.length > 0) args(0).toDouble else 100.0
     val limit = if (args.length > 1) args(1).toInt else Int.MaxValue
     require(rate > 0, "rate must be positive")
 

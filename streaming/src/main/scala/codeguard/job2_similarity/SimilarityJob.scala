@@ -6,14 +6,11 @@ import org.apache.spark.ml.feature.{HashingTF, MinHashLSHModel}
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.functions._
 
-// Job 2: live similarity detection.
-// Every new submission from Kafka is compared with all earlier submissions
-// of the same university, course and assignment, using Nabeeha's saved
-// MinHash LSH model. Similar pairs are sent as alerts to the Kafka topic similarity-alerts.
+
 object SimilarityJob {
 
-  val Threshold = 0.7                       // similarity above this = alert
-  val SeenPath  = "state/seen_submissions"  // every submission already checked
+  val Threshold = 0.7
+  val SeenPath  = "state/seen_submissions"
 
   def main(args: Array[String]): Unit = {
 
@@ -27,14 +24,13 @@ object SimilarityJob {
       .getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
 
-    // Nabeeha's saved model: shingles -> features -> MinHash signature
+
     val hashingTF = HashingTF.load("models/hashing_tf")
     val model     = MinHashLSHModel.load("models/minhash_lsh")
 
     val tokenizeUdf = udf((code: String) => Preprocessing.tokenize(code))
     val shinglesUdf = udf((tokens: Seq[String]) => Preprocessing.shingles(tokens))
 
-    // Same reading and cleaning as Job 1
     val raw = spark.readStream
       .format("kafka")
       .option("kafka.bootstrap.servers", "localhost:9092")
@@ -56,13 +52,7 @@ object SimilarityJob {
     val keep = Seq("submission_id", "student_id", "university_id", "course_id", "assignment_id",
       "event_time", "features")
 
-    // Two submissions are only compared if they belong to the same
-    // university, course and assignment (copying is only meaningful there)
-    val sameGroup = KafkaReaderJob.GroupColumns
-      .map(c => col(s"datasetA.$c") === col(s"datasetB.$c"))
-      .reduce(_ && _)
 
-    // For every micro-batch: compare, send alerts, remember the batch
     def checkBatch(batch: DataFrame, batchId: Long): Unit = {
       val fresh = hashingTF.transform(batch)
         .select(keep.map(col): _*)
@@ -74,30 +64,44 @@ object SimilarityJob {
         val maxDistance = 1.0 - Threshold
         val haveHistory = new java.io.File(SeenPath).exists()
 
-        // a) new submissions vs each other (the later one is the "new" one)
-        val inBatch: DataFrame = model.approxSimilarityJoin(fresh, fresh, maxDistance, "distance").toDF()
-          .filter(col("datasetA.submission_id") =!= col("datasetB.submission_id"))
-          .filter(
-            col("datasetA.event_time") > col("datasetB.event_time") ||
-              (col("datasetA.event_time") === col("datasetB.event_time") &&
-                col("datasetA.submission_id") > col("datasetB.submission_id")))
-
-        // b) new submissions vs everything seen in earlier batches
-        val pairs: DataFrame =
-          if (!haveHistory) inBatch
+        // the submissions we saw in earlier batches (history)
+        val seen: Option[DataFrame] =
+          if (!haveHistory) None
           else {
             val seenRaw = batch.sparkSession.read.option("mergeSchema", "true").parquet(SeenPath)
-            // history saved before we had universities/courses gets "unknown"
-            val seen = KafkaReaderJob.GroupColumns
+            Some(KafkaReaderJob.GroupColumns
               .foldLeft(seenRaw)((d, c) => if (d.columns.contains(c)) d else d.withColumn(c, lit(null).cast("string")))
               .transform(KafkaReaderJob.fillGroups)
               .select(keep.map(col): _*)
-              .join(fresh.select("submission_id"), Seq("submission_id"), "left_anti")
-            inBatch.unionByName(model.approxSimilarityJoin(fresh, seen, maxDistance, "distance").toDF())
+              .join(fresh.select("submission_id"), Seq("submission_id"), "left_anti"))
           }
 
+        // the groups (university + course + assignment) that appear in this batch
+        val groups = fresh.select(KafkaReaderJob.GroupColumns.map(col): _*).distinct().collect()
+
+        // compare group by group: only submissions of the same group are ever compared
+        val pairs: DataFrame = groups.map { g =>
+          val inGroup = KafkaReaderJob.GroupColumns.zipWithIndex
+            .map { case (c, i) => col(c) === g.getString(i) }
+            .reduce(_ && _)
+          val freshG = fresh.filter(inGroup)
+
+          val inBatch: DataFrame = model.approxSimilarityJoin(freshG, freshG, maxDistance, "distance").toDF()
+            .filter(col("datasetA.submission_id") =!= col("datasetB.submission_id"))
+            .filter(
+              col("datasetA.event_time") > col("datasetB.event_time") ||
+                (col("datasetA.event_time") === col("datasetB.event_time") &&
+                  col("datasetA.submission_id") > col("datasetB.submission_id")))
+
+          seen match {
+            case None => inBatch
+            case Some(s) =>
+              inBatch.unionByName(
+                model.approxSimilarityJoin(freshG, s.filter(inGroup), maxDistance, "distance").toDF())
+          }
+        }.reduce(_ unionByName _)
+
         val alerts = pairs
-          .filter(sameGroup)
           .select(
             col("datasetA.submission_id").as("submission_id"),
             col("datasetA.student_id").as("student_id"),
@@ -107,13 +111,13 @@ object SimilarityJob {
             col("datasetB.submission_id").as("matched_submission_id"),
             col("datasetB.student_id").as("matched_student_id"),
             round(lit(1.0) - col("distance"), 4).as("similarity"))
-          .filter(col("student_id") =!= col("matched_student_id")) // own resubmission is not plagiarism
+          .filter(col("student_id") =!= col("matched_student_id"))
           .withColumn("detected_at", date_format(current_timestamp(), "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"))
           .cache()
 
         val alertCount = alerts.count()
 
-        // send alerts to Kafka as JSON
+
         alerts
           .select(col("submission_id").as("key"), to_json(struct(alerts.columns.map(col): _*)).as("value"))
           .write
@@ -122,7 +126,7 @@ object SimilarityJob {
           .option("topic", outTopic)
           .save()
 
-        // remember this batch for the next ones
+
         fresh.write.mode("append").parquet(SeenPath)
 
         println(s"Batch $batchId: $newCount new submissions, $alertCount alerts sent to $outTopic")

@@ -1,6 +1,6 @@
 package codeguard.minhash
 
-import codeguard.common.{Preprocessing}
+import codeguard.common.{Preprocessing, KafkaReaderJob}
 
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.functions._
@@ -19,6 +19,9 @@ object PerformanceComparison {
                                 heapAfterMB: Double,
                                 peakHeapMB: Double
                               )
+
+  // only submissions of the same group (university, course, assignment) are compared
+  val groupKeys: Seq[String] = KafkaReaderJob.GroupColumns
 
   def usedMemoryBytes(): Long = {
     ManagementFactory
@@ -119,6 +122,11 @@ object PerformanceComparison {
         col("datasetA.submission_id") <
           col("datasetB.submission_id")
       )
+      .filter(
+        groupKeys
+          .map(c => col(s"datasetA.$c") === col(s"datasetB.$c"))
+          .reduce(_ && _)
+      )
       .select(
         col("datasetA.submission_id")
           .alias("submission_1"),
@@ -133,11 +141,14 @@ object PerformanceComparison {
 
   def runExactJaccard(processed: DataFrame): Long = {
 
+    val sameGroup = groupKeys
+      .map(c => col(s"a.$c") === col(s"b.$c"))
+      .reduce(_ && _)
+
     val pairs = processed.alias("a")
-      .crossJoin(processed.alias("b"))
-      .filter(
-        col("a.submission_id") <
-          col("b.submission_id")
+      .join(
+        processed.alias("b"),
+        sameGroup && col("a.submission_id") < col("b.submission_id")
       )
       .select(
         col("a.submission_id").alias("submission_1"),
@@ -185,9 +196,10 @@ object PerformanceComparison {
 
     import spark.implicits._
 
-    val submissions = spark.read
-      .json("../producer/data/submissions.jsonl")
-      .select("submission_id", "code")
+    val submissions = KafkaReaderJob.fillGroups(
+      spark.read
+        .json("../producer/data/submissions.jsonl")
+        .select("submission_id", "university_id", "course_id", "assignment_id", "code"))
 
     val tokenizeUDF = udf((code: String) =>
       Preprocessing.tokenize(code)
@@ -201,7 +213,7 @@ object PerformanceComparison {
       .withColumn("tokens", tokenizeUDF(col("code")))
       .withColumn("shingles", shinglesUDF(col("tokens")))
       .filter(size(col("shingles")) > 0)
-      .select("submission_id", "shingles")
+      .select((Seq("submission_id") ++ groupKeys ++ Seq("shingles")).map(col): _*)
       .repartition(8)
       .cache()
 
@@ -212,8 +224,10 @@ object PerformanceComparison {
     println("Partitions: " +
       processed.rdd.getNumPartitions)
 
-    println("Total possible comparisons: " +
-      (total * (total - 1) / 2))
+    val comparisons = processed.groupBy(groupKeys.map(col): _*).count()
+      .collect().map(_.getLong(groupKeys.length)).map(n => n * (n - 1) / 2).sum
+
+    println("Total possible comparisons (inside groups): " + comparisons)
 
     val hashingTF = new HashingTF()
       .setInputCol("shingles")
@@ -222,7 +236,7 @@ object PerformanceComparison {
       .setBinary(true)
 
     val featureData = hashingTF.transform(processed)
-      .select("submission_id", "features")
+      .select((Seq("submission_id") ++ groupKeys ++ Seq("features")).map(col): _*)
       .cache()
 
     featureData.count()

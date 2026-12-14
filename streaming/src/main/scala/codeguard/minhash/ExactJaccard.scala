@@ -1,6 +1,6 @@
 package codeguard.minhash
 
-import codeguard.common.{Preprocessing}
+import codeguard.common.{Preprocessing, KafkaReaderJob}
 
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.functions._
@@ -19,9 +19,14 @@ object ExactJaccard {
 
     spark.sparkContext.setLogLevel("WARN")
 
-    val submissions = spark.read
-      .json("../producer/data/submissions.jsonl")
-      .select("submission_id", "code")
+    // university, course and assignment come with every submission: only submissions of the
+    // same group (same university, course and assignment) are compared, like in the streaming job
+    val groupKeys = KafkaReaderJob.GroupColumns
+
+    val submissions = KafkaReaderJob.fillGroups(
+      spark.read
+        .json("../producer/data/submissions.jsonl")
+        .select("submission_id", "university_id", "course_id", "assignment_id", "code"))
 
     val tokenizeUDF = udf((code: String) =>
       Preprocessing.tokenize(code)
@@ -35,7 +40,7 @@ object ExactJaccard {
       .withColumn("tokens", tokenizeUDF(col("code")))
       .withColumn("shingles", shinglesUDF(col("tokens")))
       .filter(size(col("shingles")) > 0)
-      .select("submission_id", "shingles")
+      .select((Seq("submission_id") ++ groupKeys ++ Seq("shingles")).map(col): _*)
       .repartition(8)
       .cache()
 
@@ -45,15 +50,22 @@ object ExactJaccard {
 
     println("Total valid submissions: " + total)
 
-    println("Total possible comparisons: " +
-      (total * (total - 1) / 2))
+    // comparisons inside each group: n * (n - 1) / 2 for every group
+    val comparisons = processed.groupBy(groupKeys.map(col): _*).count()
+      .collect().map(_.getLong(groupKeys.length)).map(n => n * (n - 1) / 2).sum
+
+    println("Total possible comparisons (inside groups): " + comparisons)
 
     val startTime = System.nanoTime()
 
+    val sameGroup = groupKeys
+      .map(c => col(s"a.$c") === col(s"b.$c"))
+      .reduce(_ && _)
+
     val pairs = processed.alias("a")
-      .crossJoin(processed.alias("b"))
-      .filter(
-        col("a.submission_id") < col("b.submission_id")
+      .join(
+        processed.alias("b"),
+        sameGroup && col("a.submission_id") < col("b.submission_id")
       )
       .select(
         col("a.submission_id").alias("submission_1"),

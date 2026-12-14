@@ -1,6 +1,6 @@
 package codeguard.minhash
 
-import codeguard.common.{Preprocessing}
+import codeguard.common.{Preprocessing, KafkaReaderJob}
 
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.functions._
@@ -17,9 +17,13 @@ object MinHashSimilarity {
 
     spark.sparkContext.setLogLevel("WARN")
 
-    val submissions = spark.read
-      .json("../producer/data/submissions.jsonl")
-      .select("submission_id", "student_id", "code")
+    // only submissions of the same group (university, course, assignment) count as similar
+    val groupKeys = KafkaReaderJob.GroupColumns
+
+    val submissions = KafkaReaderJob.fillGroups(
+      spark.read
+        .json("../producer/data/submissions.jsonl")
+        .select("submission_id", "student_id", "university_id", "course_id", "assignment_id", "code"))
 
     println("Total submissions: " + submissions.count())
 
@@ -43,7 +47,7 @@ object MinHashSimilarity {
       .setBinary(true)
 
     val featureData = hashingTF.transform(processed)
-      .select("submission_id", "student_id", "shingles", "features")
+      .select((Seq("submission_id", "student_id") ++ groupKeys ++ Seq("shingles", "features")).map(col): _*)
       .cache()
 
     println("Valid submissions: " + featureData.count())
@@ -68,6 +72,11 @@ object MinHashSimilarity {
       .filter(
         col("datasetA.submission_id") <
           col("datasetB.submission_id")
+      )
+      .filter(
+        groupKeys
+          .map(c => col(s"datasetA.$c") === col(s"datasetB.$c"))
+          .reduce(_ && _)
       )
       .select(
         col("datasetA.submission_id").alias("submission_1"),

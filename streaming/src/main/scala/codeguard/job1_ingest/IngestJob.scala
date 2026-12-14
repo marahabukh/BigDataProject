@@ -46,7 +46,6 @@ object IngestJob {
       .select("submission_id", "student_id", "university_id", "course_id", "assignment_id",
         "event_time", "code", "num_tokens", "num_shingles", "tokens", "shingles")
 
-    // every micro-batch of clean submissions goes into MongoDB (collection: submissions)
     processed.writeStream
       .queryName("submissions")
       .foreachBatch { (batch: DataFrame, batchId: Long) =>
@@ -71,8 +70,6 @@ object IngestJob {
         col("submissions"), col("students"), col("avg_tokens")
       )
 
-    // "update" sends a window again every time its count changes,
-    // so we upsert by (window_start, university, course): the newer row replaces the older one
     windowCounts.writeStream
       .queryName("window_counts")
       .outputMode("update")
