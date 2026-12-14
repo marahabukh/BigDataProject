@@ -14,9 +14,6 @@ object MongoSink {
       .save()
   }
 
-  // Same as write, but a row whose key already exists replaces the old row
-  // instead of adding a copy. Used for window stats that get updated again and again.
-  // keyFields: one field or several separated by commas, e.g. "window_start,university_id,course_id"
   def upsert(batch: DataFrame, collection: String, keyFields: String): Unit = {
     batch.write
       .format("mongodb")

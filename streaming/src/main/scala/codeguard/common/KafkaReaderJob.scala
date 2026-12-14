@@ -16,7 +16,6 @@ object KafkaReaderJob {
     .add("timestamp", StringType)
     .add("code", StringType)
 
-  // university / course / assignment of a submission (old messages without them get "unknown")
   val GroupColumns: Seq[String] = Seq("university_id", "course_id", "assignment_id")
 
   def fillGroups(df: org.apache.spark.sql.DataFrame): org.apache.spark.sql.DataFrame =

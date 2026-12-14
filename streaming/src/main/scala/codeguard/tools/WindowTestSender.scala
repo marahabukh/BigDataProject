@@ -33,8 +33,8 @@ object WindowTestSender {
     Thread.sleep(40000)
 
     println("Round 2: late submissions")
-    send("t_07", "st_005", "10:04:00", "def sub(a, b):\\n    return a - b") // a bit late: window still open, accepted
-    send("t_08", "st_006", "09:50:00", "def div(a, b):\\n    return a / b") // too late: window closed, dropped
+    send("t_07", "st_005", "10:04:00", "def sub(a, b):\\n    return a - b")
+    send("t_08", "st_006", "09:50:00", "def div(a, b):\\n    return a / b")
 
     producer.close()
     println("Done.")

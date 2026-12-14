@@ -19,8 +19,6 @@ object ExactJaccard {
 
     spark.sparkContext.setLogLevel("WARN")
 
-    // university, course and assignment come with every submission: only submissions of the
-    // same group (same university, course and assignment) are compared, like in the streaming job
     val groupKeys = KafkaReaderJob.GroupColumns
 
     val submissions = KafkaReaderJob.fillGroups(
@@ -50,7 +48,6 @@ object ExactJaccard {
 
     println("Total valid submissions: " + total)
 
-    // comparisons inside each group: n * (n - 1) / 2 for every group
     val comparisons = processed.groupBy(groupKeys.map(col): _*).count()
       .collect().map(_.getLong(groupKeys.length)).map(n => n * (n - 1) / 2).sum
 

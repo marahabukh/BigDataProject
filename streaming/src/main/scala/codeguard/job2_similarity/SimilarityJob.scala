@@ -64,7 +64,6 @@ object SimilarityJob {
         val maxDistance = 1.0 - Threshold
         val haveHistory = new java.io.File(SeenPath).exists()
 
-        // the submissions we saw in earlier batches (history)
         val seen: Option[DataFrame] =
           if (!haveHistory) None
           else {
@@ -76,10 +75,8 @@ object SimilarityJob {
               .join(fresh.select("submission_id"), Seq("submission_id"), "left_anti"))
           }
 
-        // the groups (university + course + assignment) that appear in this batch
         val groups = fresh.select(KafkaReaderJob.GroupColumns.map(col): _*).distinct().collect()
 
-        // compare group by group: only submissions of the same group are ever compared
         val pairs: DataFrame = groups.map { g =>
           val inGroup = KafkaReaderJob.GroupColumns.zipWithIndex
             .map { case (c, i) => col(c) === g.getString(i) }

@@ -20,7 +20,6 @@ object PerformanceComparison {
                                 peakHeapMB: Double
                               )
 
-  // only submissions of the same group (university, course, assignment) are compared
   val groupKeys: Seq[String] = KafkaReaderJob.GroupColumns
 
   def usedMemoryBytes(): Long = {

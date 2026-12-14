@@ -10,7 +10,7 @@ object PrepareData {
   val mapper = new ObjectMapper()
   val rnd    = new Random(42)
 
-  // We split the code into tokens: strings, comments, identifiers, and symbols
+
   val TokenRegex = ("(?s)([rRbBuUfF]{0,2}(?:\"\"\".*?\"\"\"|'''.*?'''|\"(?:\\\\.|[^\"\\\\\n])*\"|'(?:\\\\.|[^'\\\\\n])*'))" +
     "|(#[^\n]*)|([A-Za-z_]\\w*)|(\n)|([ \t\r]+)|(==|!=|<=|>=|:=|\\+=|-=|\\*=|/=|\\*\\*|->|.)").r
 
@@ -23,7 +23,7 @@ object PrepareData {
 
   def tokenize(code: String): Vector[String] = TokenRegex.findAllIn(code).toVector
 
-  // Track the bracket depth at each token
+
   def depths(tokens: Vector[String]): Vector[Int] =
     tokens.scanLeft(0) { (d, t) =>
       if (t == "(" || t == "[" || t == "{") d + 1
@@ -46,7 +46,6 @@ object PrepareData {
       .find(i => tokens(i) == ")" && depth(i) == depth(open) - 1).getOrElse(-1)
     def inSignature(i: Int) = i > open && i < close
 
-    // Do not modify imported names
     val imported = code.split("\n").map(_.trim)
       .filter(l => l.startsWith("import ") || l.startsWith("from "))
       .flatMap(l => tokenize(l).filter(isName)).toSet
@@ -55,9 +54,9 @@ object PrepareData {
       val t = tokens(i)
       val p = at(prevIdx(i))
       isName(t) && !Reserved(t) && !imported(t) && (
-        (inSignature(i) && depth(i) == 1 && Set("(", ",", "*", "**", "\n")(p)) || // parameter
-          (depth(i) == 0 && p == "\n" && at(nextIdx(i)) == "=") ||                   // x = ...
-          (depth(i) == 0 && p == "for")                                              // for x in
+        (inSignature(i) && depth(i) == 1 && Set("(", ",", "*", "**", "\n")(p)) ||
+          (depth(i) == 0 && p == "\n" && at(nextIdx(i)) == "=") ||
+          (depth(i) == 0 && p == "for")
         )
     }.map(tokens).distinct
 

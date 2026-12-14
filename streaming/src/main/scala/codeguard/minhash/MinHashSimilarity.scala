@@ -17,7 +17,6 @@ object MinHashSimilarity {
 
     spark.sparkContext.setLogLevel("WARN")
 
-    // only submissions of the same group (university, course, assignment) count as similar
     val groupKeys = KafkaReaderJob.GroupColumns
 
     val submissions = KafkaReaderJob.fillGroups(

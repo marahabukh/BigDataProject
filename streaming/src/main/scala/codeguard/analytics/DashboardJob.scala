@@ -8,9 +8,6 @@ import java.time.format.DateTimeFormatter
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.functions.{col, date_format}
 
-// Builds dashboard/index.html from the dashboard_* collections written by AnalyticsJob.
-// The page has filters (university -> course -> assignment); every chart, number and table
-// is recalculated in the browser for the selected group.
 object DashboardJob {
   private val zone = ZoneId.of("Asia/Jerusalem")
   private val dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
@@ -31,7 +28,6 @@ object DashboardJob {
       .replace("\"", "&quot;")
       .replace("'", "&#39;")
 
-  // DataFrame -> JavaScript array of objects. "<" is escaped so code text can never close the <script> tag.
   private def jsArray(df: DataFrame): String =
     df.toJSON.collect().mkString("[", ",\n", "]")
       .replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
