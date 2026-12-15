@@ -46,7 +46,7 @@ object LiveDashboardServer {
     (group(d, "university_id"), group(d, "course_id"), group(d, "assignment_id"))
 
   private def summary(db: MongoDatabase, university: String, course: String, assignment: String,
-                      minSimilarity: Double, maxSimilarity: Double): Document = {
+                      minSimilarity: Double, maxSimilarity: Double, top: Int): Document = {
     def chosen(u: String, c: String, a: String): Boolean =
       (university.isEmpty || u == university) &&
         (course.isEmpty || c == course) &&
@@ -54,12 +54,12 @@ object LiveDashboardServer {
 
     val groupFields = Seq("university_id", "course_id", "assignment_id")
 
-    val submissions = all(db, "submissions", "submission_id" +: groupFields: _*)
+    val submissions = all(db, "submissions", "submission_id" +: "event_time" +: groupFields: _*)
       .filter(d => text(d, "submission_id") != null)
       .groupBy(text(_, "submission_id")).values.map(_.head).toSeq
 
     val allAlerts = all(db, "alerts",
-      Seq("submission_id", "student_id", "matched_submission_id", "matched_student_id", "similarity") ++ groupFields: _*)
+      Seq("submission_id", "student_id", "matched_submission_id", "matched_student_id", "similarity", "detected_at") ++ groupFields: _*)
 
     val groupsAll = (submissions.map(keyOf) ++ allAlerts.map(keyOf)).distinct.sorted
     val subs = submissions.filter(d => { val k = keyOf(d); chosen(k._1, k._2, k._3) })
@@ -96,17 +96,58 @@ object LiveDashboardServer {
         new Document("window_start", start).append("submissions", docs.map(number(_, "submissions")).sum)
       }
 
-    val topStudents = flagged.groupBy(identity).toList
-      .map { case (s, v) => (s, v.size) }
-      .sortBy { case (s, n) => (-n, s) }
-      .map { case (s, n) => new Document("student_id", s).append("alert_count", n) }
+    def instant(d: Document, field: String): java.time.Instant =
+      Option(d.get(field)).collect { case date: java.util.Date => date.toInstant }.orNull
+    def minuteOf(i: java.time.Instant): String =
+      java.time.Instant.ofEpochSecond(i.getEpochSecond / 300 * 300).toString
+    def oneDecimal(x: Double): java.lang.Double = java.lang.Double.valueOf(math.round(x * 10) / 10.0)
+
+    val sentAt = submissions.flatMap(d => Option(instant(d, "event_time")).map(text(d, "submission_id") -> _)).toMap
+    val submissionsPerMinute = subs.flatMap(d => Option(instant(d, "event_time")))
+      .groupBy(minuteOf).map { case (m, v) => m -> v.size }
+    val delaysPerMinute = alerts.flatMap { d =>
+      val detected = instant(d, "detected_at")
+      sentAt.get(text(d, "submission_id")).filter(_ => detected != null)
+        .map(sent => minuteOf(detected) -> (detected.toEpochMilli - sent.toEpochMilli) / 1000.0)
+    }.groupBy(_._1).map { case (m, v) => m -> v.map(_._2) }
+
+    val perMinute = (submissionsPerMinute.keySet ++ delaysPerMinute.keySet).toList.sorted.map { m =>
+      val delays = delaysPerMinute.getOrElse(m, Seq.empty)
+      new Document("window_start", m)
+        .append("submissions", submissionsPerMinute.getOrElse(m, 0))
+        .append("alerts", delays.size)
+        .append("avg_delay_s", if (delays.isEmpty) null else oneDecimal(delays.sum / delays.size))
+        .append("max_delay_s", if (delays.isEmpty) null else oneDecimal(delays.max))
+    }
+
+    val allDelays = delaysPerMinute.values.flatten.toSeq
+    val sentTimes = subs.flatMap(d => Option(instant(d, "event_time"))).map(_.toEpochMilli)
+    val spanSeconds = if (sentTimes.size < 2) 0.0 else (sentTimes.max - sentTimes.min) / 1000.0
+    val throughput: java.lang.Double =
+      if (spanSeconds < 1) null else oneDecimal(sentTimes.size / spanSeconds)
+    val averageDelay: java.lang.Double = if (allDelays.isEmpty) null else oneDecimal(allDelays.sum / allDelays.size)
+
+    def studentCounts(docs: Seq[Document]): List[(String, Int)] =
+      docs.flatMap(d => Seq(text(d, "student_id"), text(d, "matched_student_id"))).filter(_ != null)
+        .groupBy(identity).toList.map { case (s, v) => (s, v.size) }.sortBy { case (s, n) => (-n, s) }
+
+    val topStudents =
+      if (top > 0) alerts.groupBy(keyOf).toList.sortBy(_._1).flatMap { case (k, docs) =>
+        studentCounts(docs).take(top).map { case (s, n) => groupDoc(k).append("student_id", s).append("alert_count", n) }
+      }
+      else studentCounts(alerts).map { case (s, n) => new Document("student_id", s).append("alert_count", n) }
 
     val distribution = List(
       alertsInGroup.count(d => similarity(d) < 0.8),
       alertsInGroup.count(d => similarity(d) >= 0.8 && similarity(d) < 0.9),
       alertsInGroup.count(d => similarity(d) >= 0.9))
 
-    val pairs = alerts.sortBy(d => (-similarity(d), text(d, "submission_id"))).map { d =>
+    def bySimilarity(docs: Seq[Document]): Seq[Document] = docs.sortBy(d => (-similarity(d), text(d, "submission_id")))
+    val shownAlerts =
+      if (top > 0) alerts.groupBy(keyOf).toList.sortBy(_._1).flatMap { case (_, docs) => bySimilarity(docs).take(top) }
+      else bySimilarity(alerts)
+
+    val pairs = shownAlerts.map { d =>
       groupDoc(keyOf(d))
         .append("submission_id", text(d, "submission_id"))
         .append("student_id", text(d, "student_id"))
@@ -120,8 +161,11 @@ object LiveDashboardServer {
       .append("total_alerts", alerts.size)
       .append("flagged_students", flagged.toSet.size)
       .append("alerts_per_100", if (subs.isEmpty) 0.0 else math.round(alerts.size * 1000.0 / subs.size) / 10.0)
+      .append("throughput_per_s", throughput)
+      .append("avg_delay_s", averageDelay)
       .append("groups", groupRows.asJava)
       .append("per_window", perWindow.asJava)
+      .append("per_window_detail", perMinute.asJava)
       .append("students", topStudents.asJava)
       .append("distribution", distribution.asJava)
       .append("pairs", pairs.asJava)
@@ -171,7 +215,8 @@ object LiveDashboardServer {
       respond(ex, "application/json")(
         summary(db, p.getOrElse("university", ""), p.getOrElse("course", ""), p.getOrElse("assignment", ""),
           p.get("min").flatMap(_.toDoubleOption).getOrElse(0.0),
-          p.get("max").flatMap(_.toDoubleOption).getOrElse(1.0))
+          p.get("max").flatMap(_.toDoubleOption).getOrElse(1.0),
+          p.get("top").flatMap(_.toIntOption).getOrElse(0))
           .toJson(jsonSettings))
     })
 

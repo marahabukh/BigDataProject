@@ -57,7 +57,7 @@ Kafka, Spark and the producer must run on the same laptop (`localhost:9092`).
 | `job2_similarity/` | `SimilarityJob` | Streaming job 2: live MinHash similarity, alerts to `similarity-alerts`. |
 | `job3_alerts/` | `AlertsToMongoJob` | Streaming job 3: reads `similarity-alerts` and saves the alerts to MongoDB. |
 | `analytics/` | `AnalyticsJob` | Spark SQL over MongoDB, results saved to `dashboard_*` collections. |
-| `analytics/` | `LiveDashboardServer` | Small HTTP server: reads MongoDB and serves `dashboard/live.html` and a JSON API (`/api/summary`, `/api/pair`). The page asks every 2 seconds: filters, counters, charts, top pairs, both codes side by side. |
+| `analytics/` | `LiveDashboardServer` | Small HTTP server: reads MongoDB and serves `dashboard/live.html` and a JSON API (`/api/summary`, `/api/pair`). The page asks every 2 seconds: filters (university, course, assignment, similarity range), counters, throughput and alert delay, five-minute windows, all students and all similar pairs, both codes side by side. |
 | `minhash/` | `MinHashSimilarity`, `ExactJaccard`, `Evaluation`, `MinHashBenchmark`, `PerformanceComparison`, `SaveMinHashModel` | Nabeeha's batch part: MinHash LSH vs exact Jaccard, evaluation, benchmark, and the saved model used by Job 2. |
 | `common/` | `Preprocessing` | Cleans code into tokens (names -> ID, strings -> STR, numbers -> NUM, comments dropped) and 3-token shingles. |
 | `common/` | `KafkaReaderJob` | Reads `code-submissions` and prints the raw submissions. Holds the agreed message schema. |
@@ -101,7 +101,7 @@ Run: start Kafka, run `SimilarityJob` with no arguments, then start the producer
 2. Data (only once, in `producer/`): `PrepareData <python_xxx.jsonl.gz>` then `AssignGroups`.
    The repo already contains the prepared `data/submissions.jsonl` and `data/ground_truth.csv`.
 3. In `streaming/` run `IngestJob`, `SimilarityJob`, `AlertsToMongoJob` (each in its own Run window).
-4. Run the producer `producer.KafkaProducerApp` with program arguments `rate limit [topic]`, e.g. `10 300`.
+4. Run the producer `producer.KafkaProducerApp` with program arguments `rate limit [topic]`, e.g. `10 3600` (10 per second, about 6 minutes, good for a live demo).
 5. Run `LiveDashboardServer` (in `streaming/`) and open http://127.0.0.1:8080.
    Use the filters (university, course, assignment); click a pair to see both codes side by side.
    The numbers update every 2 seconds while the producer is sending.

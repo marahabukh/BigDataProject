@@ -66,26 +66,36 @@
         <option value="0.9,1">90% - 100%</option>
       </select>
     </label>
+    <label>Top per assignment <input id="f-top" type="number" min="1" placeholder="All" style="width:90px;padding:8px;border:1px solid #c8d3e0;border-radius:8px;font:inherit"></label>
   </section>
 
   <section class="cards" aria-label="Summary">
     <div class="panel">Submissions<strong id="c-submissions">0</strong></div>
     <div class="panel">Similarity alerts<strong id="c-alerts" class="alert">0</strong></div>
-    <div class="panel">Flagged students<strong id="c-students">0</strong></div>
     <div class="panel">Alerts per 100 submissions<strong id="c-rate">0</strong></div>
+    <div class="panel">Submissions per second<strong id="c-speed">-</strong></div>
+    <div class="panel">Average alert delay (s)<strong id="c-delay">-</strong></div>
   </section>
 
   <section class="charts" aria-label="Charts">
-    <div class="panel wide"><h2>Submissions per five-minute window</h2><div id="windows"></div></div>
     <div class="panel"><h2 id="students-title">Students by alert count</h2><div id="students" class="scroll"></div></div>
     <div class="panel"><h2>Similarity score distribution</h2><div id="distribution"></div></div>
+  </section>
+
+  <section class="panel">
+    <h2>Five-minute windows</h2>
+    <p class="muted">For each five-minute window: submissions received, alerts detected, and the delay between a submission and its alert (seconds).</p>
+    <div class="table-wrap scroll"><table>
+      <thead><tr><th>Window</th><th>Submissions received</th><th>Alerts detected</th><th>Average delay (s)</th><th>Maximum delay (s)</th></tr></thead>
+      <tbody id="t-minutes"></tbody>
+    </table></div>
   </section>
 
   <section class="panel">
     <h2>Copying per course and assignment</h2>
     <p class="muted">Sorted by alerts per 100 submissions.</p>
     <div class="table-wrap"><table>
-      <thead><tr><th>University</th><th>Course</th><th>Assignment</th><th>Submissions</th><th>Alerts</th><th>Flagged students</th><th>Avg similarity</th><th>Alerts / 100</th></tr></thead>
+      <thead><tr><th>University</th><th>Course</th><th>Assignment</th><th>Submissions</th><th>Alerts</th><th>Avg similarity</th><th>Alerts / 100</th></tr></thead>
       <tbody id="t-groups"></tbody>
     </table></div>
   </section>
@@ -93,8 +103,8 @@
   <section class="panel">
     <h2 id="pairs-title">Similar pairs</h2>
     <p class="muted">All alerts of the selection, most similar first. Click a row to see both codes side by side.</p>
-    <div class="table-wrap scroll tall"><table>
-      <thead><tr><th>Course</th><th>Assignment</th><th>Submission</th><th>Student</th><th>Matched submission</th><th>Matched student</th><th>Similarity</th></tr></thead>
+    <div class="table-wrap scroll tall" id="pairs-box"><table>
+      <thead><tr><th>University</th><th>Course</th><th>Assignment</th><th>Submission</th><th>Student</th><th>Matched submission</th><th>Matched student</th><th>Similarity</th></tr></thead>
       <tbody id="t-pairs"></tbody>
     </table></div>
   </section>
@@ -170,37 +180,50 @@
     groupsAll = s.groups_all;
     el("c-submissions").textContent = s.total_submissions.toLocaleString();
     el("c-alerts").textContent = s.total_alerts.toLocaleString();
-    el("c-students").textContent = s.flagged_students.toLocaleString();
     el("c-rate").textContent = s.alerts_per_100.toFixed(1);
+    el("c-speed").textContent = s.throughput_per_s == null ? "-" : s.throughput_per_s.toFixed(1);
+    el("c-delay").textContent = s.avg_delay_s == null ? "-" : s.avg_delay_s.toFixed(1);
 
-    bars(el("windows"), s.per_window,
-      r => new Date(r.window_start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      r => r.submissions, false);
-    el("students-title").textContent = "Students by alert count (" + s.students.length + ")";
+    el("students-title").textContent = "Students by alert count";
     el("pairs-title").textContent = "Similar pairs (" + s.pairs.length + ")";
-    const studentsBox = el("students"), pairsBox = document.querySelector(".table-wrap.scroll");
+    const studentsBox = el("students"), pairsBox = el("pairs-box");
     const studentsTop = studentsBox.scrollTop, pairsTop = pairsBox.scrollTop;
-    bars(studentsBox, s.students, r => r.student_id, r => r.alert_count, false);
+    bars(studentsBox, s.students,
+      r => r.university_id ? r.student_id + " (" + r.university_id + " " + r.course_id + " " + r.assignment_id + ")" : r.student_id,
+      r => r.alert_count, false);
     const ranges = ["0.7 - 0.8", "0.8 - 0.9", "0.9 - 1.0"];
     bars(el("distribution"), s.distribution.map((n, i) => ({ range: ranges[i], n })), r => r.range, r => r.n, true);
 
+    const minuteBody = el("t-minutes");
+    minuteBody.replaceChildren();
+    if (!s.per_window_detail.length) emptyRow(minuteBody, 5, "No data yet.");
+    const clock = d => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    s.per_window_detail.forEach(m => {
+      const tr = document.createElement("tr");
+      const start = new Date(m.window_start);
+      [clock(start) + " - " + clock(new Date(start.getTime() + 300000)), m.submissions, m.alerts,
+       m.avg_delay_s === null ? "-" : m.avg_delay_s.toFixed(1), m.max_delay_s === null ? "-" : m.max_delay_s.toFixed(1)]
+        .forEach(v => cell(tr, v));
+      minuteBody.appendChild(tr);
+    });
+
     const groupBody = el("t-groups");
     groupBody.replaceChildren();
-    if (!s.groups.length) emptyRow(groupBody, 8, "No data for this selection.");
+    if (!s.groups.length) emptyRow(groupBody, 7, "No data for this selection.");
     s.groups.forEach(g => {
       const tr = document.createElement("tr");
-      [g.university_id, g.course_id, g.assignment_id, g.submissions, g.alerts, g.flagged_students,
+      [g.university_id, g.course_id, g.assignment_id, g.submissions, g.alerts,
        g.avg_similarity === null ? "-" : g.avg_similarity.toFixed(3), g.alerts_per_100.toFixed(2)].forEach(v => cell(tr, v));
       groupBody.appendChild(tr);
     });
 
     const pairBody = el("t-pairs");
     pairBody.replaceChildren();
-    if (!s.pairs.length) emptyRow(pairBody, 7, "No similarity pairs for this selection.");
+    if (!s.pairs.length) emptyRow(pairBody, 8, "No similarity pairs for this selection.");
     s.pairs.forEach(p => {
       const tr = document.createElement("tr");
       tr.className = "pair" + (selectedPair === pairKey(p) ? " selected" : "");
-      [p.course_id, p.assignment_id, p.submission_id, p.student_id, p.matched_submission_id, p.matched_student_id,
+      [p.university_id, p.course_id, p.assignment_id, p.submission_id, p.student_id, p.matched_submission_id, p.matched_student_id,
        (p.similarity * 100).toFixed(2) + "%"].forEach(v => cell(tr, v));
       tr.onclick = () => showPair(p);
       pairBody.appendChild(tr);
@@ -234,6 +257,8 @@
     const range = el("f-similarity").value.split(",");
     params.set("min", range[0]);
     params.set("max", range[1]);
+    const top = parseInt(el("f-top").value, 10);
+    if (top > 0) params.set("top", top);
     return params.toString();
   }
 
@@ -263,6 +288,7 @@
   fCourse.onchange = () => { refreshFilters(); changed(); };
   fHw.onchange = changed;
   el("f-similarity").onchange = changed;
+  el("f-top").oninput = changed;
 
   refreshFilters();
   tick();

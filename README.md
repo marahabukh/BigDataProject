@@ -80,10 +80,12 @@ cd C:\kafka
 2. Open `streaming/` in IntelliJ and run, each in its own Run window:
    `IngestJob`, `SimilarityJob`, `AlertsToMongoJob`.
 3. Open `producer/` in IntelliJ and run `producer.KafkaProducerApp` with program arguments `rate limit`,
-   e.g. `10 300` (10 submissions per second, 300 in total). No arguments = 3 per second, all 3600.
+   e.g. `10 3600` (10 submissions per second, all 3600, about 6 minutes: good for a live demo). No arguments = 100 per second, all 3600.
+   To send the data again from zero, first stop everything and clear Kafka, the `checkpoints/` and `state/` folders and the MongoDB database `codeguard`.
 4. Run `codeguard.analytics.LiveDashboardServer` (in `streaming/`) and open http://127.0.0.1:8080.
    The page asks the server every 2 seconds, so the numbers move while the producer is sending.
-   Pick a university, course and assignment; click a pair to see both codes.
+   Pick a university, course, assignment and similarity range; the page lists all matching pairs and students and shows
+   submissions per second, the average alert delay and the five-minute windows. Click a pair to see both codes.
    (`AnalyticsJob` can be run any time to compute the Spark SQL summaries into the `dashboard_*` collections.)
 
 Details on every job, the MongoDB collections and the test tools: [`streaming/README.md`](streaming/README.md).
@@ -94,10 +96,9 @@ Details on every job, the MongoDB collections and the test tools: [`streaming/RE
 |---|---|
 | Alerts (similarity > 0.7, different students, same course + assignment) | 625 |
 | Copies found (recall vs ground truth) | 600 / 600 = 100% |
-| Alerts that are real copies (precision vs ground truth) | 600 / 625 = 96% |
-| Precision before grouping by course + assignment | 56.7% |
-| MinHash LSH vs exact Jaccard (5 hash tables) | same 1058 pairs, error 0 |
-| Running time, MinHash LSH vs exact Jaccard | 28 s vs 237 s |
+| Alerts that are real copies (vs ground truth) | 600 of 625 |
+| MinHash LSH vs exact Jaccard (5 hash tables) | same 625 pairs, error 0 |
+| Running time, MinHash LSH vs exact Jaccard | 5.7 s vs 27.3 s |
 
 ## Repository layout
 

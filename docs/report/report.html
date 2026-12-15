@@ -1,78 +1,76 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>CodeGuard report</title>
 <style>
-@page { size: A4; margin: 17mm 18mm 18mm 18mm; }
-body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10pt; line-height: 1.45; color: #1c1c1c; margin: 0; }
-h1 { font-size: 21pt; margin: 0 0 2px; }
-h2 { font-size: 13.5pt; margin: 18px 0 6px; border-bottom: 1.5px solid #3C3489; padding-bottom: 2px; color: #26215C; break-after: avoid; }
-h3 { font-size: 11pt; margin: 12px 0 4px; color: #3C3489; break-after: avoid; }
-p { margin: 5px 0; text-align: justify; }
-.sub { color: #555; font-size: 10pt; margin-bottom: 8px; }
-table { border-collapse: collapse; width: 100%; margin: 6px 0 8px; font-size: 9.2pt; break-inside: avoid; }
-th, td { border: 1px solid #bbb; padding: 3px 6px; text-align: left; vertical-align: top; }
-th { background: #EEEDFE; }
-code { font-family: Consolas, monospace; font-size: 8.8pt; background: #f3f3f3; padding: 0 2px; }
+@page { size: A4; margin: 18mm 20mm 18mm 20mm; }
+body { font-family: Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #111; margin: 0; }
+h1 { font-size: 20pt; margin: 0 0 4px; }
+h2 { font-size: 13pt; margin: 18px 0 5px; break-after: avoid; }
+h3 { font-size: 11pt; margin: 11px 0 3px; break-after: avoid; }
+p { margin: 5px 0; }
+.sub { color: #444; margin-bottom: 8px; }
+table { border-collapse: collapse; width: 100%; margin: 6px 0 8px; font-size: 9.5pt; break-inside: avoid; }
+th, td { border: 1px solid #999; padding: 3px 6px; text-align: left; vertical-align: top; }
+th { background: #eee; }
+code { font-family: Consolas, monospace; font-size: 9pt; }
 figure { margin: 8px 0; text-align: center; break-inside: avoid; }
-figcaption { font-size: 8.8pt; color: #555; margin-top: 2px; }
-ul { margin: 4px 0 4px 18px; padding: 0; } li { margin: 2px 0; }
-.box { border: 1px solid #0F6E56; background: #E1F5EE; padding: 6px 9px; margin: 8px 0; break-inside: avoid; }
-.crop { margin: 0 auto; border: 1px solid #ccc; background-image: url(dashboard.png); background-repeat: no-repeat; background-size: 1300px 1500px; }
-.pb { break-before: page; }
+figcaption { font-size: 9pt; color: #444; margin-top: 2px; }
+ul { margin: 4px 0 4px 18px; padding: 0; } li { margin: 3px 0; }
 </style></head><body>
 
 <h1>CodeGuard</h1>
-<div class="sub"><b>Real-time source code similarity detection with Kafka, Spark Structured Streaming, MinHash LSH and MongoDB</b><br>
+<div class="sub">Finding copied code in a stream of student submissions, with Kafka, Spark Structured Streaming, MinHash LSH and MongoDB<br>
 Big Data Engineering (10672333), An-Najah National University, Fall 2026. Instructor: Dr. Hamed Abdelhaq.<br>
 Team: Marah Abukharmah, Noor Mashaqi, Nabeeha Awadeh, Tleen Bsharah. Repository: github.com/marahabukh/BigDataProject</div>
 
 <h2>1. Introduction</h2>
-<p>When many students solve the same programming assignment, a teacher cannot compare every pair of submissions by hand. CodeGuard answers one question: <i>which student submissions are near-copies of each other, in which course and assignment, and who is involved?</i> Submissions arrive as a stream. The system cleans each one, compares it with the earlier submissions of the same course and assignment, raises an alert when two submissions from different students are very similar, and shows the results on a dashboard where the teacher can open the two codes side by side.</p>
-<p>The data is large in principle (every new submission must be compared with all earlier ones, so the work grows quadratically), the data arrives continuously, and the answer is needed quickly. This is why we use a message broker (Kafka), a stream processor (Spark Structured Streaming) and a probabilistic data structure (MinHash with locality-sensitive hashing, LSH) instead of comparing everything exactly.</p>
+<p>When many students solve the same programming assignment, a teacher cannot compare every pair of submissions by hand. CodeGuard looks for submissions that are almost the same code. Submissions arrive as a stream. The system cleans each one, compares it with the earlier submissions of the same course and assignment, and raises an alert when two students sent very similar code. A dashboard shows the alerts, and the teacher can open the two codes side by side. An alert is only a suspicion: the teacher decides.</p>
+<p>This is a big data problem because every new submission has to be compared with all the earlier ones, so the work grows very fast, the data keeps arriving, and the answer is needed quickly. For this reason we use Kafka to carry the data, Spark Structured Streaming to process it, and MinHash with LSH (a way to compare documents without checking every pair) instead of exact comparison.</p>
 
 <h2>2. Data</h2>
-<p><b>Source.</b> CodeSearchNet, Python split (Husain, Wu, Gazit, Allamanis and Brockschmidt, 2019, <i>CodeSearchNet Challenge: Evaluating the State of Semantic Code Search</i>, arXiv:1909.09436, github.com/github/CodeSearchNet). The functions come from public open-source GitHub repositories, and each keeps the license of its repository.</p>
-<p><b>Preparation (Noor).</b> <code>PrepareData</code> keeps 3000 Python functions of 5 to 80 lines and creates 600 modified copies by renaming variables, adding comments, or both (fixed random seed). In total there are 3600 submissions. The file <code>ground_truth.csv</code> records which submission is a copy of which. It is the answer sheet: it is never sent through Kafka and is used only to evaluate the result.</p>
-<p><b>Simulated course information.</b> CodeSearchNet has no university, course or assignment. We therefore simulate what a submission system such as Moodle would send: <code>AssignGroups</code> gives every submission one of 3 universities, 2 courses and 3 assignments, and every copy gets the same group as its original, written by a different student of the same university. This part of the data is simulated, not real, and the results about courses and universities should be read with that in mind.</p>
-<p>Each message on the topic <code>code-submissions</code> is one JSON object: <code>submission_id, student_id, university_id, course_id, assignment_id, code, timestamp</code>. The timestamp is set by the producer when it sends the message and is used as event time.</p>
+<p><b>Source.</b> CodeSearchNet, Python part (Husain et al., 2019, arXiv:1909.09436). The functions come from public GitHub projects and keep the license of their project.</p>
+<p><b>Preparation (Noor).</b> <code>PrepareData</code> takes 3000 Python functions of 5 to 80 lines and makes 600 copies by renaming variables, adding comments, or both. So there are 3600 submissions. The file <code>ground_truth.csv</code> says which submission is a copy of which. It is never sent through Kafka. We use it only to check the results.</p>
+<p><b>Course information is made up.</b> CodeSearchNet has no university, course or assignment, so <code>AssignGroups</code> gives every submission one of 3 universities, 2 courses and 3 assignments, like a system such as Moodle would send. A copy gets the same group as its original, with a different student of the same university. Because this part is simulated, the results about courses and universities are only to show how the system works.</p>
+<p>Each Kafka message on <code>code-submissions</code> is one JSON object with <code>submission_id, student_id, university_id, course_id, assignment_id, code, timestamp</code>. The producer sets the timestamp when it sends the message, and we use it as the event time.</p>
 
 <h2>3. Architecture</h2>
-<figure><img src="../pipeline.svg" style="width:100%"><figcaption>Figure 1. Pipeline. Solid arrows are the data flow, dashed arrows are the offline evaluation.</figcaption></figure>
+<figure><img src="../pipeline.svg" style="width:100%"><figcaption>Figure 1. The pipeline. Solid arrows are the data flow, dashed arrows are the offline evaluation.</figcaption></figure>
 <table>
-<tr><th>Component</th><th>Role</th><th>Owner</th></tr>
-<tr><td>Producer (<code>KafkaProducerApp</code>)</td><td>Reads <code>submissions.jsonl</code> and sends messages at a controlled rate (arguments: rate and limit)</td><td>Noor</td></tr>
-<tr><td>Kafka 4.1.0 (KRaft)</td><td>Topic <code>code-submissions</code> (3 partitions) between the producer and Spark; topic <code>similarity-alerts</code> (1 partition) for the alerts</td><td>Noor, Marah</td></tr>
-<tr><td>Job 1 <code>IngestJob</code></td><td>Cleans and tokenises code, counts submissions in 5-minute windows, saves to MongoDB</td><td>Marah</td></tr>
-<tr><td>Job 2 <code>SimilarityJob</code></td><td>Live MinHash LSH similarity inside the same course and assignment, sends alerts to Kafka</td><td>Marah, Nabeeha</td></tr>
+<tr><th>Part</th><th>What it does</th><th>Owner</th></tr>
+<tr><td>Producer (<code>KafkaProducerApp</code>)</td><td>Reads <code>submissions.jsonl</code> and sends messages at a chosen speed (arguments: rate and limit)</td><td>Noor</td></tr>
+<tr><td>Kafka 4.1.0 (KRaft)</td><td>Topic <code>code-submissions</code> (3 partitions) between the producer and Spark. Topic <code>similarity-alerts</code> (1 partition) for the alerts</td><td>Noor, Marah</td></tr>
+<tr><td>Job 1 <code>IngestJob</code></td><td>Cleans the code, counts submissions in 5-minute windows, saves to MongoDB</td><td>Marah</td></tr>
+<tr><td>Job 2 <code>SimilarityJob</code></td><td>Finds similar submissions inside the same course and assignment with MinHash LSH, sends alerts to Kafka</td><td>Marah, Nabeeha</td></tr>
 <tr><td>Job 3 <code>AlertsToMongoJob</code></td><td>Reads <code>similarity-alerts</code> and saves the alerts to MongoDB</td><td>Tleen</td></tr>
-<tr><td>MongoDB</td><td>Database <code>codeguard</code>: <code>submissions</code>, <code>window_stats</code>, <code>alerts</code>, <code>dashboard_*</code></td><td>Tleen</td></tr>
-<tr><td><code>AnalyticsJob</code>, <code>LiveDashboardServer</code></td><td>Spark SQL over MongoDB; live dashboard (small HTTP server and one HTML page)</td><td>Tleen</td></tr>
-<tr><td>MinHash batch evaluation</td><td>MinHash LSH against exact Jaccard: error, time and memory; saves the model used by Job 2</td><td>Nabeeha</td></tr>
+<tr><td>MongoDB</td><td>Database <code>codeguard</code> with <code>submissions</code>, <code>window_stats</code>, <code>alerts</code> and <code>dashboard_*</code></td><td>Tleen</td></tr>
+<tr><td><code>AnalyticsJob</code>, <code>LiveDashboardServer</code></td><td>Spark SQL summaries; live dashboard (a small HTTP server and one HTML page)</td><td>Tleen</td></tr>
+<tr><td>MinHash evaluation</td><td>MinHash LSH against exact Jaccard: error, time and memory. Saves the model used by Job 2</td><td>Nabeeha</td></tr>
 </table>
-<p>Kafka separates the producer from Spark: if Spark is slow or stops, the messages wait in the topic and are read later. The three jobs are separate applications, so each runs at its own speed and a failure in one does not stop the others. Each job stores its progress in a checkpoint folder and can continue after a restart.</p>
+<p>Kafka keeps the producer and Spark apart. If Spark is slow or stops, the messages wait in the topic and are read later. The three jobs are separate programs, so a problem in one does not stop the others. Each job saves its progress in a checkpoint folder and continues from it after a restart.</p>
 
-<h2>4. Implementation</h2>
-<h3>4.1 Preprocessing (shared by all jobs)</h3>
-<p>A regular-expression tokenizer reads the Python code and drops comments and docstrings, replaces every string by <code>STR</code>, every number by <code>NUM</code>, and every identifier that is not a Python keyword by <code>ID</code>. Operators and keywords are kept. A copy that only renames variables or adds comments therefore produces the same token sequence as the original. The tokens are turned into <b>shingles</b>, which are all sequences of 3 consecutive tokens (without duplicates). Similarity is then the Jaccard similarity of the two shingle sets.</p>
+<h2>4. How it works</h2>
+<h3>4.1 Cleaning (used by all jobs)</h3>
+<p>A tokenizer reads the Python code. It removes comments and docstrings, replaces every string by <code>STR</code>, every number by <code>NUM</code>, and every name that is not a Python keyword by <code>ID</code>. Operators and keywords stay. So a copy that only renames variables or adds comments gives the same tokens as the original. The tokens are then cut into <b>shingles</b>: every group of 3 tokens in a row (without repeats). The similarity of two submissions is the Jaccard similarity of their shingle sets (shared shingles divided by all shingles).</p>
 <h3>4.2 Job 1: ingest and windows</h3>
-<p>Job 1 reads <code>code-submissions</code>, parses the JSON with an explicit schema, and saves each micro-batch to the collection <code>submissions</code>. In parallel it runs a stateful aggregation: submissions are grouped into <b>5-minute event-time windows</b> per university and course with a <b>10-minute watermark</b>. For each window it computes the number of submissions, the average number of tokens, and the number of distinct students with <code>approx_count_distinct</code>, which is based on HyperLogLog++ (a second probabilistic structure). Because the output mode is <i>update</i>, a window can be sent again when a late message changes its count, so the result is written with an <b>upsert</b> keyed by (window start, university, course): the newer row replaces the older one in <code>window_stats</code>.</p>
-<h3>4.3 Job 2: live similarity</h3>
-<p>Job 2 uses the saved <code>HashingTF</code> and <code>MinHashLSH</code> models. For every micro-batch it first splits the new submissions by group (university, course, assignment) and then compares the submissions of each group with each other and with the earlier submissions of the same group (kept as a Parquet history), using <code>approxSimilarityJoin</code> with a maximum Jaccard distance of 0.3, i.e. a similarity of at least <b>0.7</b>. A pair becomes an alert only if the two submissions belong to <b>different students</b> (a student who resubmits is not plagiarism). Each alert is a JSON message with both submission and student ids, the group and the similarity, and is sent to <code>similarity-alerts</code>.</p>
-<h3>4.4 Job 3, analytics and live dashboard</h3>
-<p>Job 3 reads the alerts topic and saves the alerts in MongoDB, so <code>submissions</code>, <code>window_stats</code> and <code>alerts</code> are the three collections of the system. <code>AnalyticsJob</code> uses Spark SQL and DataFrames over them: totals, top students (window function for ranking), similarity distribution, submissions over time, a per-course summary that <b>joins</b> alerts with submissions, and a table of alerts joined with both codes; the results go to <code>dashboard_*</code> collections. The dashboard itself is <b>live</b>. A browser cannot talk to MongoDB, so <code>LiveDashboardServer</code> sits between them: a small HTTP server (JDK <code>HttpServer</code>) that reads MongoDB and answers the page through two endpoints, <code>/api/summary</code> (all numbers, tables and charts, filtered by university, course and assignment) and <code>/api/pair</code> (the codes of two submissions, requested when a row is clicked). The page <code>dashboard/live.html</code> asks <code>/api/summary</code> every 2 seconds and redraws, so the numbers move while the producer is still sending. This is polling, not a push connection. MongoDB Charts could not be used because it requires Atlas.</p>
+<p>Job 1 reads <code>code-submissions</code>, parses the JSON with a fixed schema, and saves each batch to the collection <code>submissions</code>. At the same time it counts submissions in <b>5-minute windows</b> per university and course, with a <b>10-minute watermark</b> (it waits up to 10 minutes for late messages). For each window it keeps the number of submissions, the average number of tokens, and the number of different students, using <code>approx_count_distinct</code> (HyperLogLog++, a second approximate method). A window can be sent again when a late message changes its count, so we write it with an <b>upsert</b> (the newer row replaces the older one) in <code>window_stats</code>.</p>
+<h3>4.3 Job 2: similarity</h3>
+<p>Job 2 uses the saved <code>HashingTF</code> and <code>MinHashLSH</code> models. For every batch it splits the new submissions by group (university, course, assignment). Then it compares each group's new submissions with each other and with the earlier submissions of the same group (kept as a Parquet history), using <code>approxSimilarityJoin</code> with a maximum distance of 0.3, which means similarity of at least <b>0.7</b>. A pair becomes an alert only if the two submissions are from <b>different students</b>. Each alert is a JSON message with both submission ids, both student ids, the group and the similarity, and goes to <code>similarity-alerts</code>. In an alert, the newer submission is the suspected copy and the older one is the source.</p>
+<h3>4.4 Job 3, Spark SQL and the live dashboard</h3>
+<p>Job 3 reads the alerts topic and saves the alerts in MongoDB. So the system has three collections: <code>submissions</code>, <code>window_stats</code> and <code>alerts</code>. <code>AnalyticsJob</code> uses Spark SQL and DataFrames on them: totals, ranking of students (a window function), similarity distribution, submissions over time, a per-course summary that <b>joins</b> alerts with submissions, and a table of alerts joined with both codes. The results go to <code>dashboard_*</code> collections.</p>
+<p>The dashboard is live. A browser cannot talk to MongoDB, so <code>LiveDashboardServer</code> sits in between: a small HTTP server (JDK <code>HttpServer</code>) that reads MongoDB and answers the page through two endpoints. <code>/api/summary</code> gives all the numbers, tables and lists, filtered by university, course, assignment and similarity range, and also the delay of the alerts per five-minute window. <code>/api/pair</code> gives the code of two submissions when a row is clicked. The page <code>dashboard/live.html</code> asks <code>/api/summary</code> every 2 seconds and redraws, so the numbers move while the producer is sending. This is polling, not a push connection. We did not use MongoDB Charts because it needs Atlas.</p>
 
-<h2>5. The probabilistic data structure: MinHash LSH</h2>
-<p><b>Idea.</b> Comparing every pair of N submissions needs N(N-1)/2 exact Jaccard computations. MinHash replaces each shingle set by a short signature in which two sets agree on a position with probability equal to their Jaccard similarity. LSH then puts signatures into buckets using several hash tables, so only submissions that share a bucket in at least one table are compared. The result is approximate: a similar pair can be missed (false negative), and this is the error we measure.</p>
+<h2>5. MinHash LSH</h2>
+<p><b>Idea.</b> To compare every pair of N submissions exactly we need N(N-1)/2 comparisons. MinHash gives each submission a short signature, and two submissions have the same value at a position with a probability equal to their Jaccard similarity. LSH puts the signatures in buckets using several hash tables, and only submissions that share a bucket in at least one table are compared. The result is approximate: a similar pair can be missed (a false negative). This is the error we measure.</p>
 <table>
 <tr><th>Parameter</th><th>Value</th></tr>
 <tr><td>Shingle size</td><td>3 tokens</td></tr>
-<tr><td>HashingTF number of features</td><td>262144</td></tr>
-<tr><td>Number of hash tables (MinHashLSH)</td><td>5</td></tr>
+<tr><td>HashingTF features</td><td>262144</td></tr>
+<tr><td>Hash tables (MinHashLSH)</td><td>5</td></tr>
 <tr><td>Similarity threshold</td><td>0.7 (maximum distance 0.3)</td></tr>
 </table>
 <h3>5.1 Error</h3>
-<p>Like the streaming job, the evaluation compares only submissions of the same university, course and assignment: 361,082 pairs inside the 18 groups instead of 6,478,200 pairs over all 3600 submissions. We computed the exact Jaccard similarity of these pairs (<code>ExactJaccard</code>) and kept those with similarity at least 0.7: 625 pairs, the same 625 as the alerts of the full run. Then we ran MinHash LSH with 1, 3, 5, 10 and 20 hash tables and compared its pairs with the exact ones. There were no false positives in any run (all pairs found are real, since the distance is checked after the bucket step).</p>
+<p>Like Job 2, the evaluation compares only submissions of the same university, course and assignment: 361,082 pairs inside the 18 groups, instead of 6,478,200 pairs over all 3600 submissions. We computed the exact Jaccard similarity of these pairs (<code>ExactJaccard</code>) and kept those with similarity of at least 0.7. There are 625 pairs, the same as the alerts of the full run. Then we ran MinHash LSH with 1, 3, 5, 10 and 20 hash tables and compared its pairs with the exact ones. There were no false positives, because the distance is checked after the bucket step.</p>
 <table>
-<tr><th>Hash tables</th><th>Pairs found</th><th>False negatives</th><th>Recall</th><th>Time (s)</th></tr>
+<tr><th>Hash tables</th><th>Pairs found</th><th>Missed pairs</th><th>Recall</th><th>Time (s)</th></tr>
 <tr><td>1</td><td>614</td><td>11</td><td>98.2%</td><td>3.9</td></tr>
 <tr><td>3</td><td>623</td><td>2</td><td>99.7%</td><td>1.8</td></tr>
 <tr><td>5</td><td>625</td><td>0</td><td>100%</td><td>1.8</td></tr>
@@ -80,77 +78,82 @@ Team: Marah Abukharmah, Noor Mashaqi, Nabeeha Awadeh, Tleen Bsharah. Repository:
 <tr><td>20</td><td>625</td><td>0</td><td>100%</td><td>3.6</td></tr>
 </table>
 <figure>
-<svg width="560" height="210" viewBox="0 0 560 210" font-family="Segoe UI, Arial" font-size="11">
-<line x1="60" y1="20" x2="60" y2="165" stroke="#888"/><line x1="60" y1="165" x2="520" y2="165" stroke="#888"/>
-<g fill="#534AB7">
-<rect x="85" y="40" width="48" height="125"/><rect x="175" y="109" width="48" height="56"/><rect x="265" y="108.7" width="48" height="56.3"/><rect x="355" y="91.7" width="48" height="73.3"/><rect x="445" y="52.1" width="48" height="112.9"/></g>
+<svg width="560" height="190" viewBox="0 0 560 190" font-family="Arial" font-size="11">
+<line x1="60" y1="20" x2="60" y2="150" stroke="#888"/><line x1="60" y1="150" x2="520" y2="150" stroke="#888"/>
+<g fill="#6b8bb3">
+<rect x="85" y="25" width="48" height="125"/><rect x="175" y="94" width="48" height="56"/><rect x="265" y="93.7" width="48" height="56.3"/><rect x="355" y="76.7" width="48" height="73.3"/><rect x="445" y="37.1" width="48" height="112.9"/></g>
 <g text-anchor="middle" fill="#222">
-<text x="109" y="182">1</text><text x="199" y="182">3</text><text x="289" y="182">5</text><text x="379" y="182">10</text><text x="469" y="182">20</text>
-<text x="109" y="35">3.9 s</text><text x="199" y="104">1.8 s</text><text x="289" y="103.7">1.8 s</text><text x="379" y="86.7">2.3 s</text><text x="469" y="47">3.6 s</text>
-<text x="290" y="202">number of hash tables</text></g>
-<text x="12" y="95" transform="rotate(-90 12 95)" text-anchor="middle" fill="#222">time (s)</text>
-<g fill="#0F6E56" text-anchor="middle" font-weight="600"><text x="109" y="158" fill="#fff" font-size="9">98.2%</text><text x="199" y="158" fill="#fff" font-size="9">99.7%</text><text x="289" y="158" fill="#fff" font-size="9">100%</text><text x="379" y="158" fill="#fff" font-size="9">100%</text><text x="469" y="158" fill="#fff" font-size="9">100%</text></g>
+<text x="109" y="167">1</text><text x="199" y="167">3</text><text x="289" y="167">5</text><text x="379" y="167">10</text><text x="469" y="167">20</text>
+<text x="109" y="20">3.9 s</text><text x="199" y="89">1.8 s</text><text x="289" y="88.7">1.8 s</text><text x="379" y="71.7">2.3 s</text><text x="469" y="32">3.6 s</text>
+<text x="290" y="184">number of hash tables</text></g>
+<text x="12" y="85" transform="rotate(-90 12 85)" text-anchor="middle" fill="#222">time (s)</text>
 </svg>
-<figcaption>Figure 2. Time for 1 to 20 hash tables; the white numbers inside the bars are the recall. More tables find more pairs. We use 5, the first value with no missed pair. The times are one run each and are noisy: the first run (1 table) includes the start-up of the JVM and Spark, which is why it is the slowest, so we do not read a trend from them.</figcaption></figure>
+<figcaption>Figure 2. Time for 1 to 20 hash tables. More tables find more pairs, and we use 5, the first value with no missed pair. Each time is one run, so they are noisy. The first run (1 table) includes the start-up of Java and Spark, so it is the slowest. We do not read a trend from these times.</figcaption></figure>
 
 <h3>5.2 MinHash LSH against exact Jaccard: error, time and memory</h3>
 <table>
 <tr><th></th><th>MinHash LSH (5 tables)</th><th>Exact Jaccard</th></tr>
 <tr><td>Pairs found</td><td>625</td><td>625</td></tr>
-<tr><td><b>Error</b> (missed pairs)</td><td><b>0</b></td><td>0 (reference)</td></tr>
-<tr><td><b>Time</b></td><td><b>5.7 s</b></td><td><b>27.3 s</b></td></tr>
-<tr><td><b>Memory</b>: peak JVM heap</td><td><b>1064 MB</b></td><td><b>853 MB</b></td></tr>
+<tr><td>Error (missed pairs)</td><td>0</td><td>0 (it is the reference)</td></tr>
+<tr><td>Time</td><td>5.7 s</td><td>27.3 s</td></tr>
+<tr><td>Memory: peak JVM heap</td><td>1064 MB</td><td>853 MB</td></tr>
 <tr><td>Heap after the run</td><td>1064 MB</td><td>827 MB</td></tr>
 </table>
 <figure>
-<svg width="560" height="120" viewBox="0 0 560 120" font-family="Segoe UI, Arial" font-size="11">
-<text x="10" y="30" fill="#222">MinHash LSH</text><rect x="95" y="16" width="66" height="18" fill="#534AB7"/><text x="168" y="30" fill="#222">5.7 s</text>
-<text x="10" y="64" fill="#222">Exact Jaccard</text><rect x="95" y="50" width="316" height="18" fill="#993C1D"/><text x="418" y="64" fill="#222">27.3 s</text>
-<text x="95" y="100" fill="#555">MinHash LSH is about 4.8 times faster and finds exactly the same pairs.</text>
+<svg width="560" height="100" viewBox="0 0 560 100" font-family="Arial" font-size="11">
+<text x="10" y="30" fill="#222">MinHash LSH</text><rect x="95" y="16" width="66" height="18" fill="#6b8bb3"/><text x="168" y="30" fill="#222">5.7 s</text>
+<text x="10" y="64" fill="#222">Exact Jaccard</text><rect x="95" y="50" width="316" height="18" fill="#9a9a9a"/><text x="418" y="64" fill="#222">27.3 s</text>
+<text x="95" y="92" fill="#444">MinHash LSH is about 4.8 times faster and finds the same pairs.</text>
 </svg>
 <figcaption>Figure 3. Running time on the 3600 submissions.</figcaption></figure>
-<p><b>Reading the numbers.</b> MinHash LSH gave the same 625 pairs as the exact method (error 0) in about one fifth of the time (4.8 times faster). The gain is smaller than when we first compared every submission with every other one (there the exact method needed 237 s against 28 s, 8.3 times): comparing only inside a group already removes most of the work for the exact method too (361,082 pairs instead of 6,478,200), so there is less left to save. For <b>memory</b> we measured the JVM heap with <code>MemoryMXBean</code> (garbage collection before the run, then sampling every 50 ms for the peak). MinHash LSH used <b>more</b> memory than the exact method (1064 MB against 853 MB), so on our data <b>MinHash does not save memory</b>; its gain is time. At 3600 submissions the data is small, both methods run inside one local Spark JVM, and the heap is dominated by Spark's own buffers and by the hash tables of the model. The heap after the run is a single noisy sample (it depends on when garbage collection happens), so we draw no conclusion from it. The memory benefit of a short signature instead of a full shingle set would show on a much larger collection, which we did not test. All times are single runs on one laptop.</p>
+<p>MinHash LSH found the same 625 pairs as the exact method (error 0) in about one fifth of the time. The gain is smaller than when we first compared every submission with every other one (237 s against 28 s, 8.3 times). Comparing only inside a group already removes most of the work for the exact method too (361,082 pairs instead of 6,478,200), so there is less left to save.</p>
+<p>For memory we measured the JVM heap with <code>MemoryMXBean</code> (garbage collection before the run, then a sample every 50 ms to find the peak). MinHash LSH used <b>more</b> memory than the exact method (1064 MB against 853 MB), so on our data MinHash does not save memory, it saves time. With 3600 submissions the data is small, both methods run in one local Spark JVM, and the heap is mostly Spark's own buffers and the hash tables of the model. The heap after the run is one noisy sample (it depends on when garbage collection happens), so we draw no conclusion from it. A short signature instead of a full shingle set should save memory on a much bigger collection, but we did not test that. All times are single runs on one laptop.</p>
 
 <h2>6. Results</h2>
-<h3>6.1 Detection quality on the full stream</h3>
-<p>We ran the whole system on the 3600 submissions: producer, Kafka, Jobs 1 to 3, MongoDB and Spark SQL. Job 2 raised <b>625 alerts</b>. Using the ground truth:</p>
+<h3>6.1 Detection on the full stream</h3>
+<p>We ran the whole system on the 3600 submissions: producer, Kafka, Jobs 1 to 3, MongoDB and Spark SQL. Job 2 raised 625 alerts. Using the ground truth:</p>
 <table>
 <tr><th>Measure</th><th>Value</th></tr>
-<tr><td>Copies found (recall)</td><td>600 of 600 = <b>100%</b></td></tr>
-<tr><td>Alerts that are real copy-original pairs (precision)</td><td>600 of 625 = <b>96%</b></td></tr>
-<tr><td>Precision when comparing across all groups (no grouping)</td><td>56.7%</td></tr>
+<tr><td>Copies found (recall)</td><td>600 of 600 = 100%</td></tr>
+<tr><td>Alerts raised</td><td>625</td></tr>
+<tr><td>Alerts that are real copy-original pairs</td><td>600</td></tr>
+<tr><td>Other alerts (pairs of different original functions)</td><td>25</td></tr>
 </table>
-<figure>
-<svg width="560" height="95" viewBox="0 0 560 95" font-family="Segoe UI, Arial" font-size="11">
-<text x="10" y="26" fill="#222">Compare everything</text><rect x="140" y="12" width="227" height="18" fill="#993C1D"/><text x="374" y="26" fill="#222">56.7%</text>
-<text x="10" y="62" fill="#222">Same course + assignment</text><rect x="140" y="48" width="384" height="18" fill="#0F6E56"/><text x="400" y="62" fill="#fff">96%</text>
-<text x="140" y="88" fill="#555">precision (share of alerts that are real copies)</text>
-</svg>
-<figcaption>Figure 4. Restricting the comparison to the same university, course and assignment removed most false alerts.</figcaption></figure>
-<p>Without grouping, many alerts were pairs of submissions that are not copy-original pairs: the public dataset itself contains many near-duplicate functions, and in the full set they fall into different courses and assignments. Comparing only inside the same course and assignment, as a teacher would, raised precision from 56.7% to 96%. The remaining 25 alerts are pairs of different original functions with high similarity, which in real life would be reviewed by the teacher. Note that these figures depend on how the copies were made (renaming and comments only), and on simulated groups; real plagiarism with restructured code would be harder to detect.</p>
+<p>Without grouping, many alerts were pairs that are not copies, because the public dataset itself has many near-duplicate functions, and in the full set they fall into different courses and assignments. Comparing only inside the same course and assignment, as a teacher would, removed most of them. The 25 other alerts are pairs of different original functions with high similarity. In real life the teacher would look at them. These results depend on how we made the copies (renaming and comments only) and on the simulated groups. Real plagiarism with restructured code would be harder to find.</p>
 
 <h3>6.2 Dashboard</h3>
 <figure>
 <img src="live_dashboard.png" style="width:560px;display:block;margin:0 auto;border:1px solid #ccc;">
-<figcaption>Figure 5. The live dashboard after the full run: 3600 submissions, 625 alerts, 199 flagged students, 17.4 alerts per 100 submissions, with filters for university, course and assignment, submissions per window, top students and the similarity distribution.</figcaption></figure>
-<p>Choosing a university, course and assignment filters every number and chart. Clicking a pair opens both codes side by side, so the teacher can check the match. The most-affected group in the test run (najah, CS101, hw3) had about 25 alerts per 100 submissions; because the groups are simulated this only shows that the filters work, not a real finding.</p>
+<figcaption>Figure 4. The live dashboard after the full run at 10 submissions per second: 3600 submissions, 625 alerts, 17.4 alerts per 100 submissions, 10.0 submissions per second and an average alert delay of 78.1 s. Below: the filters, the students ranked by alert count, the similarity distribution and the five-minute windows.</figcaption></figure>
+<p>The teacher picks a university, course, assignment and similarity range (70-80%, 80-90%, 90-100%), and every number, table and list follows the choice. The page lists all alert pairs and all students of the choice, with the count in the title. Clicking a pair opens both codes side by side. Of the 625 alerts, 606 have a similarity of 0.9 or more, 3 are between 0.8 and 0.9, and 16 are between 0.7 and 0.8. The group with the most alerts in the test run (najah, CS101, hw3) had about 25 alerts per 100 submissions. The groups are simulated, so this only shows that the filters work.</p>
 
-<h2>7. Challenges and lessons</h2>
+<h3>6.3 Speed and alert delay</h3>
+<p>To see the delay of the live system we sent the 3600 submissions at 10 per second (about 6 minutes). The page measures the delay of an alert as the time Job 2 found it (<code>detected_at</code>) minus the time the submission was sent (<code>event_time</code>), and shows it for each five-minute window:</p>
+<table>
+<tr><th>Window</th><th>Submissions received</th><th>Alerts detected</th><th>Average delay</th><th>Maximum delay</th></tr>
+<tr><td>01:30 - 01:35</td><td>468</td><td>0</td><td>-</td><td>-</td></tr>
+<tr><td>01:35 - 01:40</td><td>3000</td><td>291</td><td>68.3 s</td><td>140.9 s</td></tr>
+<tr><td>01:40 - 01:45</td><td>132</td><td>334</td><td>86.7 s</td><td>146.0 s</td></tr>
+</table>
+<p>Nothing was lost: 3600 submissions and 625 alerts reached Kafka, MongoDB and the page. The average delay was 78.1 s and it did not grow during the run, so Job 2 kept up with 10 submissions per second. The delay is not zero because Job 2 works in small batches and compares each batch with the earlier submissions of the same group. A submission is counted in the window where it was sent, and an alert in the window where it was found, so the first window shows no alerts. A message that arrives more than 10 minutes late would be left out of the window counts of Job 1 (watermark), but it is still saved in <code>submissions</code>. Our delay is far below that. In an earlier run at the maximum speed of the producer (about 55 per second) the alerts appeared clearly later, but we did not measure it. These are single runs on one laptop.</p>
+
+<h2>7. Problems we had</h2>
 <ul>
-<li><b>False alerts.</b> The first version compared all submissions with each other and had 56.7% precision. Adding university, course and assignment to the data and comparing only inside the same group fixed it (Section 6.1). We first filtered by group after the MinHash join; we then changed Job 2 and the evaluation jobs to split by group before comparing. The alerts are identical (625), but on our small data this was slower (about 178 s against 77 s for the 3600 submissions in one measurement), because every group starts its own Spark jobs. It would pay off with much larger groups.</li>
-<li><b>Late and repeated window results.</b> In update mode a window is emitted again when its count changes. A plain append would create duplicate rows, so we used an upsert keyed by window and group.</li>
-<li><b>Windows and Kafka.</b> On Windows, deleting a Kafka topic fails because Kafka cannot rename the log folder, and the broker stops. We never delete topics; to reset, we stop Kafka and clear the data folder. Spark on Windows also needs <code>winutils</code>.</li>
-<li><b>Saved model and line endings.</b> Git converted line endings of the saved model files and broke their checksums. We fixed it with a <code>.gitattributes</code> rule that stops the conversion for <code>models/</code>.</li>
-<li><b>Restarting.</b> Jobs continue from their checkpoints, so to process a topic again from the start the checkpoint and state folders must be deleted.</li>
-<li><b>Dashboard tool.</b> MongoDB Charts needs Atlas, so we wrote our own page. A small server between MongoDB and the page lets it update live; it polls every 2 seconds and is not a push (WebSocket) connection.</li>
+<li><b>Too many false alerts.</b> The first version compared all submissions with each other and raised many alerts between unrelated functions. We added university, course and assignment to the data and compared only inside the same group (Section 6.1). First we filtered by group after the MinHash join. Later we changed Job 2 and the evaluation to split by group before comparing. The alerts are the same (625), but on our small data this was slower (about 178 s against 77 s for 3600 submissions, one measurement), because every group starts its own Spark jobs. It would pay off with much bigger groups.</li>
+<li><b>Repeated window results.</b> In update mode a window is sent again when its count changes. A plain append would make duplicate rows, so we used an upsert by window and group.</li>
+<li><b>Alert delay.</b> An alert appears about 70 to 90 seconds after the submission (146 s at most, at 10 submissions per second). We accepted it because finding copied code does not need an instant answer, and it did not grow during the run (Section 6.3).</li>
+<li><b>Windows and Kafka.</b> On Windows, deleting a Kafka topic fails because Kafka cannot rename the log folder, and the broker stops. We never delete topics. To reset, we stop Kafka and clear its data folder. Spark on Windows also needs <code>winutils</code>.</li>
+<li><b>Saved model and line endings.</b> Git changed the line endings of the saved model files and broke their checksums. A <code>.gitattributes</code> rule for <code>models/</code> fixed it.</li>
+<li><b>Restarting.</b> Jobs continue from their checkpoints. To process a topic again from the start, the checkpoint and state folders must be deleted.</li>
+<li><b>Dashboard tool.</b> MongoDB Charts needs Atlas, so we wrote our own page. A small server between MongoDB and the page lets it update live. It polls every 2 seconds and is not a push (WebSocket) connection.</li>
 <li><b>Team work.</b> Four people worked on one repository. We split the code into one folder per job (<code>job1_ingest</code>, <code>job2_similarity</code>, <code>job3_alerts</code>, <code>analytics</code>, <code>minhash</code>, <code>common</code>, <code>tools</code>) and merged through branches.</li>
 </ul>
-<p><b>Limits.</b> Only 3600 short Python functions; one laptop; the copies are made only by renaming and adding comments; course data is simulated; the memory comparison is a single run on a small dataset.</p>
+<p><b>Limits.</b> Only 3600 short Python functions; one laptop; the copies are made only by renaming and adding comments; the course data is simulated; the memory comparison is a single run on a small dataset.</p>
 
 <h2>8. How to run</h2>
-<p>The README in the repository lists the exact steps: start Kafka, run <code>IngestJob</code>, <code>SimilarityJob</code> and <code>AlertsToMongoJob</code> in <code>streaming/</code>, run <code>KafkaProducerApp</code> in <code>producer/</code> with arguments <code>rate limit</code> (for example <code>20 600</code>), then run <code>LiveDashboardServer</code> in <code>streaming/</code> and open http://127.0.0.1:8080. A data sample (<code>submissions.jsonl</code>, <code>ground_truth.csv</code>) is in <code>producer/data/</code>.</p>
+<p>The README in the repository has the exact steps: start Kafka; run <code>IngestJob</code>, <code>SimilarityJob</code> and <code>AlertsToMongoJob</code> in <code>streaming/</code>; run <code>KafkaProducerApp</code> in <code>producer/</code> with arguments <code>rate limit</code> (for example <code>10 3600</code> for a live demo of about 6 minutes); then run <code>LiveDashboardServer</code> in <code>streaming/</code> and open http://127.0.0.1:8080. A data sample (<code>submissions.jsonl</code>, <code>ground_truth.csv</code>) is in <code>producer/data/</code>.</p>
 
-<h2>9. Contribution statement</h2>
+<h2>9. Who did what</h2>
 <table>
 <tr><th>Member</th><th>Contribution</th></tr>
 <tr><td>Marah Abukharmah</td><td>Spark Structured Streaming: Job 1 (ingest, windows, watermark, upsert) and Job 2 (live similarity); integration, common code and code structure; groups (university, course, assignment) in the pipeline; repository README</td></tr>
@@ -159,8 +162,8 @@ Team: Marah Abukharmah, Noor Mashaqi, Nabeeha Awadeh, Tleen Bsharah. Repository:
 <tr><td>Tleen Bsharah</td><td>MongoDB storage, Job 3, Spark SQL analytics, dashboard</td></tr>
 </table>
 
-<h2>10. Use of AI tools and references</h2>
-<div class="box"><b>Acknowledgement.</b> We used an AI assistant (Claude, by Anthropic) during the project to explain concepts, review and debug code, help organise the repository, and draft this report. The team ran the code and checked the numbers in the report against the results saved in the repository (<code>streaming/results/</code>) and the MongoDB runs.</div>
+<h2>10. AI tools and references</h2>
+<p>We used an AI assistant (Claude, by Anthropic) to help explain concepts, check and debug code, organise the repository, and write drafts of this report. We ran the code ourselves and checked the numbers in the report against our own runs.</p>
 <ul>
 <li>Husain, H., Wu, H.-H., Gazit, T., Allamanis, M., Brockschmidt, M. (2019). CodeSearchNet Challenge: Evaluating the State of Semantic Code Search. arXiv:1909.09436.</li>
 <li>Broder, A. Z. (1997). On the resemblance and containment of documents. Compression and Complexity of Sequences.</li>
